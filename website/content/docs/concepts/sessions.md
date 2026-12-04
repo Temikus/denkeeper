@@ -38,7 +38,7 @@ session_tier = "restricted"
 
 ## Approval workflows
 
-In supervised mode, every tool call — not just self-modification actions like skill creation or schedule modification — produces an approval request unless an auto-approve rule or supervisor already resolved it. The user is notified via Telegram or Discord (Approve / Deny buttons, plus 15 min / Always except on `tool_add` and `plugin_add` requests, which can't be auto-approved), the web dashboard, or the REST API.
+In supervised mode, every tool call — not just self-modification actions like skill creation or schedule modification — produces an approval request unless an auto-approve rule or supervisor already resolved it. The user is notified via Telegram (Approve / Deny buttons, plus 15 min / Always except on `tool_add` and `plugin_add` requests, which can't be auto-approved), Discord, the web dashboard, or the REST API. Discord shows the same buttons but does not act on clicks yet, so resolve requests raised there from the dashboard or the REST API.
 
 Approval requests have a 24-hour TTL. Unapproved requests expire automatically.
 
