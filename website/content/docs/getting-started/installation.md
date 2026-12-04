@@ -2,7 +2,7 @@
 title: "Installation"
 description: "How to install the Denkeeper binary on Linux and macOS."
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-11-20T00:00:00+00:00
+lastmod: 2026-12-04T00:00:00+00:00
 draft: false
 weight: 10
 toc: true
@@ -28,6 +28,8 @@ The script honours two environment variables: `INSTALL_DIR` to install into anot
 mkdir -p "$HOME/.local/bin"
 curl -fsSL https://denkeeper.io/install.sh | INSTALL_DIR="$HOME/.local/bin" sh
 ```
+
+If that directory is not on your `PATH`, add it (`export PATH="$HOME/.local/bin:$PATH"`) or run the binary by its full path.
 
 ## Homebrew (macOS)
 
@@ -67,6 +69,7 @@ docker pull ghcr.io/temikus/denkeeper:latest
 Run with a bind-mounted config:
 
 ```bash
+mkdir -p ~/.denkeeper
 docker run -d \
   --name denkeeper \
   --user "$(id -u):$(id -g)" \
@@ -75,7 +78,7 @@ docker run -d \
   ghcr.io/temikus/denkeeper:latest
 ```
 
-The container reads config from the `DENKEEPER_CONFIG` env var (default `/data/denkeeper.toml`). Override with `-e DENKEEPER_CONFIG=/path/to/config.toml`. The image does not set `DENKEEPER_DATA_DIR`, so pass `-e DENKEEPER_DATA_DIR=/data` (or set `data_dir` in the config) to keep the database, personas and skills on the mounted volume. The image runs as UID 65534 by default; `--user` runs it as you so it can write to your host-owned `~/.denkeeper`.
+The container reads config from the `DENKEEPER_CONFIG` env var (default `/data/denkeeper.toml`). Override with `-e DENKEEPER_CONFIG=/path/to/config.toml`. The image does not set `DENKEEPER_DATA_DIR`, so pass `-e DENKEEPER_DATA_DIR=/data` (or set `data_dir` in the config) to keep the database, personas and skills on the mounted volume. The image runs as UID 65534 by default; `--user` runs it as you so it can write to your host-owned `~/.denkeeper`. Create that directory first, as above: if it is missing, Docker creates it owned by root and the container cannot write to it.
 
 ## Helm (Kubernetes)
 

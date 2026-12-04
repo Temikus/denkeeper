@@ -18,7 +18,7 @@ Each agent's identity is defined by persona files in its `persona_dir`:
 |---|---|---|
 | `SOUL.md` | Core identity — personality, values, communication style | Agent (supervised requires approval; autonomous writes directly) |
 | `USER.md` | What the agent knows about its user | Agent (user can edit directly) |
-| `MEMORY.md` | Working memory — updated by the agent (`persona_memory_manage`) or the post-turn reviewer | Agent |
+| `MEMORY.md` | Working memory — updated by the agent (`persona_memory_manage`) or the post-turn reviewer | Agent or post-turn reviewer |
 
 These files are injected into the system prompt at the start of every conversation.
 

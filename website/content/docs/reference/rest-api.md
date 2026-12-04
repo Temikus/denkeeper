@@ -73,7 +73,7 @@ data: {"type":"content","text":"Hello! How can I help you?"}
 data: {"type":"done","session_id":"abc123"}
 ```
 
-**SSE event types:** `content_delta`, `thinking_delta`, `thinking`, `tool_start`, `tool_end`, `tool_approval`, `usage`, `stream_rollback` (a stream was interrupted and is being retried; discard the partial text), `content` (one final frame carrying the full reply), `done`, `error`.
+**SSE event types:** `content_delta`, `thinking_delta`, `thinking`, `tool_start`, `tool_end`, `tool_approval`, `usage`, `cost_limit` (the session hit its soft cost limit and tool use is pausing), `stream_rollback` (a stream was interrupted and is being retried; discard the partial text), `content` (one final frame carrying the full reply), `done`, `error`.
 
 When a shadow-mode [decision model](/docs/concepts/deciders/) reviewed the call, a `tool_approval` event also carries `shadow`: `{"agent", "decider", "verdict", "lowest", "score"}`, the decider's verdict at its current thresholds and its lowest check. Without one, the key is left out.
 
@@ -83,7 +83,7 @@ When a shadow-mode [decision model](/docs/concepts/deciders/) reviewed the call,
 
 Upgrades to a bidirectional WebSocket connection. `chat` scope is needed to connect. Authentication is via `Authorization: Bearer` header, `?token=` query parameter, or session cookie. The WebSocket carries the same event types as SSE. Client frames: `chat_request`, `approval_response`, `cancel`, `panic`, and `pong`.
 
-Privileged client frames are checked against the same scopes as their REST equivalents, re-authenticated on every frame so a key revoked or a session expired after connecting loses that power immediately:
+`approval_response` and `panic` frames are checked against the same scopes as their REST equivalents, re-authenticated on every frame so a key revoked or a session expired after connecting loses that power immediately. `chat_request` and `cancel` rely on the `chat` scope checked at upgrade:
 
 | Client frame | Scope required |
 |---|---|
@@ -707,7 +707,7 @@ Starts a server-side judging pass over the run's outstanding blinded pairs with 
 
 **Scope:** `admin`
 
-Emergency stop: cancels all in-flight requests and pauses the scheduler. Call `POST /resume` to accept turns again.
+Emergency stop: cancels all in-flight requests and pauses the scheduler. Call `POST /api/v1/resume` to accept turns again.
 
 While panicked, every endpoint that starts a new turn refuses it with `503 Service Unavailable` until resume: `POST /api/v1/chat` (sync and SSE), skill and schedule dry-runs, `POST /api/v1/eval/runs`, and `POST /api/v1/eval/runs/{id}/judge`. WebSocket chat frames get a `panicked` error frame instead. Read-only endpoints keep working, so the dashboard can still show what happened.
 
@@ -1008,7 +1008,7 @@ Rotate an API key. Returns the new plaintext key once.
 
 ## Authentication
 
-All API endpoints (except health, `openapi.json`, `llms.txt`, setup, the public login/session endpoints under `/auth/`, the MCP OAuth callback, and metrics; `/api/v1/auth/*` needs `admin`) require authentication. Two mechanisms are supported:
+All API endpoints (except health, `openapi.json`, `llms.txt`, setup, `/auth/config`, `/auth/login`, `/auth/logout`, `/auth/session`, `/auth/oidc/login` and `/auth/callback` (the last two only when OIDC is enabled), the MCP OAuth callback, and metrics; `/api/v1/auth/*` needs `admin`) require authentication. Two mechanisms are supported:
 
 1. **Bearer token** — `Authorization: Bearer dk_...` header. API keys are scoped; a key with only `chat` scope cannot access `/api/v1/approvals`. A key with the `admin` scope satisfies every scope requirement.
 2. **Session cookie** — set by the password or OIDC login flow. Used by the web dashboard.

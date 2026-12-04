@@ -19,7 +19,7 @@ Every agent session operates in one of three tiers:
 | **Supervised** | Chat, memory, tools. Every tool call requires approval — an auto-approve rule, a supervisor LLM decision, or a human — before it runs. Self-modification actions (create skills, modify schedules, update USER.md) are one case of this, not the whole story |
 | **Restricted** | Chat and read-only tools only. The agent's own persona and memory writes are denied; the post-turn reviewer may still append to `MEMORY.md` |
 
-A schedule's `session_tier` cannot exceed its agent's tier when an agent sets it; only the operator can raise it, in the TOML file or over REST with an `admin` key.
+A schedule's `session_tier` cannot exceed its agent's tier when an agent sets it: the agent's schedule tools reject a higher tier. Only the operator can raise it, in the TOML file or over REST with an `admin` key.
 
 Set the default tier globally:
 
@@ -38,7 +38,7 @@ session_tier = "restricted"
 
 ## Approval workflows
 
-In supervised mode, every tool call — not just self-modification actions like skill creation or schedule modification — produces an approval request unless an auto-approve rule or supervisor already resolved it. The user is notified via Telegram or Discord (Approve / Deny / 15 min / Always buttons), the web dashboard, or the REST API.
+In supervised mode, every tool call — not just self-modification actions like skill creation or schedule modification — produces an approval request unless an auto-approve rule or supervisor already resolved it. The user is notified via Telegram or Discord (Approve / Deny buttons, plus 15 min / Always except on `tool_add` and `plugin_add` requests, which can't be auto-approved), the web dashboard, or the REST API.
 
 Approval requests have a 24-hour TTL. Unapproved requests expire automatically.
 
