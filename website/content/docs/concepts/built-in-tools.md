@@ -1,6 +1,6 @@
 ---
 title: "Built-in Tools"
-description: "Web search and fetch, JavaScript execution, decision-model classification, the KV store, and browser automation."
+description: "Web search and fetch, JavaScript execution, decision-model classification, the KV store, task tools, and browser automation."
 date: 2025-01-01T00:00:00+00:00
 lastmod: 2026-10-05T00:00:00+00:00
 draft: false
@@ -38,7 +38,7 @@ For JavaScript-heavy pages that return an empty shell, Jina Reader can be enable
 By default, `web_fetch` cannot reach loopback, private, link-local or cloud-metadata addresses, so a prompt-injected page cannot point the agent at Denkeeper's own API or your LAN. A refused fetch returns an error naming the setting that would allow it, or saying it is never allowed. `allowed_domains` and `blocked_domains` limit which hosts can be fetched at all. Before opening private or loopback ranges for a home-lab service, read [Network policy](/docs/reference/config/#network-policy): `allow_private` opens your whole LAN to every agent.
 
 {{< callout context="note" >}}
-Running agents keep their `[web]` settings until restart; agents created after a reload use the new values. `max_response_chars` is also editable from the dashboard's Server Config page.
+Running agents keep their `[web]` settings until restart; agents created after a reload use the new values. `max_response_chars` is also editable from the dashboard's Server page.
 {{< /callout >}}
 
 ## Running JavaScript
@@ -139,6 +139,6 @@ A browser with a persistent profile is the most powerful capability an agent can
 
 ## Memoization
 
-Identical calls to *idempotent* tools are memoized within a single turn — see [Tools (MCP)](/docs/concepts/tools/). Of the built-ins, `web_search`, `web_fetch`, `decide`, `kv_get`, and `kv_list` are cache-eligible. `run_javascript` deliberately is not.
+Identical calls to *idempotent* tools are memoized within a single turn — see [Tools (MCP)](/docs/concepts/tools/). Of the built-ins, `web_search`, `web_fetch`, `decide`, `kv_get`, `kv_list`, and `approval_audit` are cache-eligible. `run_javascript` deliberately is not.
 
 See the [configuration reference](/docs/reference/config/) for every option in `[web]`, `[script]`, `[decide]`, `[kv]`, and `[browser]`.
