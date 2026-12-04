@@ -81,9 +81,9 @@ When a shadow-mode [decision model](/docs/concepts/deciders/) reviewed the call,
 
 **Scope:** `chat`
 
-Upgrades to a bidirectional WebSocket connection. `chat` scope is needed to connect. Authentication is via `Authorization: Bearer` header, `?token=` query parameter, or session cookie. The WebSocket carries the same event types as SSE. Client frames: `chat_request`, `approval_response` (needs `approvals:write`), `cancel`, `panic` (needs `admin`), and `pong`. Privileged frames re-check the connection's credentials each time, so a revoked key loses the power at once; a missing scope gets an `error` frame with code `forbidden`.
+Upgrades to a bidirectional WebSocket connection. `chat` scope is needed to connect. Authentication is via `Authorization: Bearer` header, `?token=` query parameter, or session cookie. The WebSocket carries the same event types as SSE. Client frames: `chat_request`, `approval_response`, `cancel`, `panic`, and `pong`.
 
-The upgrade only needs `chat`, but privileged client frames are checked against the same scopes as their REST equivalents, re-authenticated on every frame so a key revoked or a session expired after connecting loses that power immediately:
+Privileged client frames are checked against the same scopes as their REST equivalents, re-authenticated on every frame so a key revoked or a session expired after connecting loses that power immediately:
 
 | Client frame | Scope required |
 |---|---|
@@ -707,7 +707,7 @@ Starts a server-side judging pass over the run's outstanding blinded pairs with 
 
 **Scope:** `admin`
 
-Emergency stop: cancels all in-flight requests and pauses the scheduler. While panicked, every endpoint that starts a turn (`POST /chat`, skill and schedule dry-runs, `POST /eval/runs`, `POST /eval/runs/{id}/judge`) returns `503`, and WebSocket `chat_request` frames that would start a turn get an `error` frame with code `panicked` (a replay request for buffered frames still works). Call `POST /resume` to accept turns again.
+Emergency stop: cancels all in-flight requests and pauses the scheduler. Call `POST /resume` to accept turns again.
 
 While panicked, every endpoint that starts a new turn refuses it with `503 Service Unavailable` until resume: `POST /api/v1/chat` (sync and SSE), skill and schedule dry-runs, `POST /api/v1/eval/runs`, and `POST /api/v1/eval/runs/{id}/judge`. WebSocket chat frames get a `panicked` error frame instead. Read-only endpoints keep working, so the dashboard can still show what happened.
 
