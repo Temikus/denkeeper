@@ -29,7 +29,7 @@ toc: true
 
 | Flag | Available on | Description |
 |---|---|---|
-| `--config PATH`, `-c` | `serve`, `keys`, `sessions`, `kv`, `decide`, `audit` | Path to config file (default: `~/.denkeeper/denkeeper.toml`) |
+| `--config PATH`, `-c` | `serve`, `keys`, `sessions`, `kv`, `decide`, `audit` | Path to config file (default: `$DENKEEPER_CONFIG`, else `denkeeper.toml` in the data directory — `$DENKEEPER_DATA_DIR` or `~/.denkeeper`) |
 | `--help` | all commands | Print help |
 
 There is no `--version` flag. Use the `denkeeper version` subcommand.
@@ -94,10 +94,11 @@ Manage conversation sessions stored in the memory database.
 
 ### `denkeeper sessions list`
 
-List all sessions with metadata.
+List sessions with metadata. Isolated scheduled-run sessions (`sched:*`) are hidden unless `--include-scheduled` is set.
 
 ```bash
 denkeeper sessions list
+denkeeper sessions list --include-scheduled
 denkeeper sessions list --config /path/to/denkeeper.toml
 ```
 
@@ -317,7 +318,7 @@ denkeeper plugin keygen my-plugin --output /path/to/keys
 
 | Flag | Description |
 |---|---|
-| `--output` | Output directory for key files (default: current directory) |
+| `--output`, `-o` | Output directory for key files (default: current directory) |
 
 Creates two files: `<name>.pub` (public key, PEM) and `<name>.key` (private key, PEM, mode 0600).
 
@@ -331,7 +332,7 @@ denkeeper plugin sign ./my-plugin --key my-plugin.key
 
 | Flag | Description |
 |---|---|
-| `--key` | Path to private key file (required) |
+| `--key`, `-k` | Path to private key file (required) |
 
 Creates a detached signature file `<binary>.sig`.
 
@@ -346,6 +347,6 @@ denkeeper plugin verify ./my-plugin --key key1.pub --key key2.pub
 
 | Flag | Description |
 |---|---|
-| `--key` | Path to public key file (required, repeatable) |
+| `--key`, `-k` | Path to public key file (required, repeatable) |
 
 Exits with code 0 if the signature is valid for any of the provided keys.

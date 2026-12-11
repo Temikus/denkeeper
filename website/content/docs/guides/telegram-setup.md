@@ -57,7 +57,7 @@ With the `[voice]` section configured, the bot transcribes incoming voice messag
 
 ### Inline keyboards
 
-Approval requests are delivered as messages with Approve/Deny inline buttons. The user taps a button to resolve the request without typing.
+Approval requests are delivered as messages with Approve / Deny / 15 min / Always inline buttons (`tool_add` and `plugin_add` requests show only Approve / Deny, because they can't be auto-approved; in `/debug` mode the last two are labelled *Auto (15 min)* and *Auto (always)*). The user taps a button to resolve the request without typing.
 
 ## Multiple agents
 

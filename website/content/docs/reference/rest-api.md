@@ -15,7 +15,7 @@ The REST API is enabled with `[api] enabled = true` in your config. All authenti
 
 ### `GET /api/v1/health`
 
-No authentication required. Returns `200 OK` when the server is running.
+No authentication required. Returns `200 OK` when the server is running. With `?ready=true` it returns `503` until at least one agent is registered.
 
 ## Discovery
 
@@ -49,7 +49,7 @@ Send a message to an agent and receive a response.
 ```
 
 - `session_id` is auto-generated if omitted. Pass the same value in subsequent requests to continue the conversation.
-- `agent` defaults to `"default"` if omitted.
+- `agent` defaults to the `default` agent if omitted (or another registered agent when none is named `default`).
 - `channel` is optional; when set, the message routes through the named [channel](/docs/concepts/channels/) instead of a direct agent binding.
 
 **Response (JSON):**
@@ -64,14 +64,16 @@ Send a message to an agent and receive a response.
 **Response (SSE):** Set `Accept: text/event-stream` for streaming:
 
 ```
-data: {"type":"content","text":"Hello! "}
+data: {"type":"content_delta","text":"Hello! "}
 
-data: {"type":"content","text":"How can I help you?"}
+data: {"type":"content_delta","text":"How can I help you?"}
+
+data: {"type":"content","text":"Hello! How can I help you?"}
 
 data: {"type":"done","session_id":"abc123"}
 ```
 
-**SSE event types:** `content`, `thinking`, `tool_start`, `tool_end`, `tool_approval`, `usage`, `done`, `error`.
+**SSE event types:** `content_delta`, `thinking_delta`, `thinking`, `tool_start`, `tool_end`, `tool_approval`, `usage`, `cost_limit` (the session hit its soft cost limit and tool use is pausing), `stream_rollback` (a stream was interrupted and is being retried; discard the partial text), `content` (one final frame carrying the full reply), `done`, `error`.
 
 When a shadow-mode [decision model](/docs/concepts/deciders/) reviewed the call, a `tool_approval` event also carries `shadow`: `{"agent", "decider", "verdict", "lowest", "score"}`, the decider's verdict at its current thresholds and its lowest check. Without one, the key is left out.
 
@@ -79,7 +81,17 @@ When a shadow-mode [decision model](/docs/concepts/deciders/) reviewed the call,
 
 **Scope:** `chat`
 
-Upgrades to a bidirectional WebSocket connection. Authentication is via `?token=` query parameter (API key auth) or session cookie. The WebSocket carries the same event types as SSE, plus supports sending chat requests and approval responses as JSON frames.
+Upgrades to a bidirectional WebSocket connection. `chat` scope is needed to connect. Authentication is via `Authorization: Bearer` header, `?token=` query parameter, or session cookie. The WebSocket carries the same event types as SSE. Client frames: `chat_request`, `approval_response`, `cancel`, `panic`, and `pong`.
+
+`approval_response` and `panic` frames are checked against the same scopes as their REST equivalents, re-authenticated on every frame so a key revoked or a session expired after connecting loses that power immediately. `chat_request` and `cancel` rely on the `chat` scope checked at upgrade:
+
+| Client frame | Scope required |
+|---|---|
+| `chat_request`, `cancel` | `chat` (checked at upgrade) |
+| `approval_response` | `approvals:write` |
+| `panic` | `admin` |
+
+A frame the connection's credentials don't cover gets an `error` frame with code `forbidden` and is otherwise ignored. While the [panic switch](#safety) is on, `chat_request` frames are answered with an `error` frame with code `panicked`; reconnects that only replay buffered events still work.
 
 The web dashboard connects via WebSocket by default and falls back to SSE after 3 failed reconnect attempts. Configure with `api.websocket_enabled`, `api.websocket_max_connections`, and `api.websocket_replay_buffer_ttl` in your config.
 
@@ -157,7 +169,7 @@ Update a provider's configuration (API key, base URL, etc.). Changes take effect
 
 **Scope:** `admin`
 
-Update global LLM configuration (default provider, default model).
+Update global LLM configuration: `default_provider`, `default_model`, `cost_limit_soft`, `cost_limit_hard`. Cost limits apply to the live cost tracker immediately.
 
 **Request body:**
 
@@ -212,7 +224,7 @@ Server configuration including version, build info, CORS origins, and WebSocket 
 
 **Scope:** `admin`
 
-Update server config (CORS origins, WebSocket settings).
+Update `external_url`, `timezone`, the `mcp_server_*` settings (`enabled`, `transport`, `session_timeout`, `chat_timeout`, `stateless`), `web_tools_enabled`, `web_fetch_max_response_chars` (1–100000), `script_enabled` and `tasks_enabled`. Changing a tool toggle, `tasks_enabled` or `web_fetch_max_response_chars` returns `restart_required: true`.
 
 ### `POST /api/v1/server/reload`
 
@@ -232,13 +244,13 @@ Restart the server process.
 
 **Scope:** `sessions:read`
 
-List all conversations.
+List conversations, paginated (`sessions`, `total`, `limit`, `offset`). Filters: `?agent=`, `?limit=` (max 500), `?offset=`. Isolated scheduled-run sessions (`sched:*`) are hidden unless `?include_scheduled=true`.
 
 ### `GET /api/v1/sessions/{id}/messages`
 
 **Scope:** `sessions:read`
 
-Get all messages for a session.
+Get a session's messages (at most 200).
 
 ### `GET /api/v1/sessions/{id}/stats`
 
@@ -286,7 +298,7 @@ Replace the session's history with a single `[Session compacted]` summary messag
 
 **Scope:** `chat`
 
-Cancel the in-flight request for a session, if any.
+Ask the session's in-flight turn to stop. It ends at its next step boundary and replies with a summary of what it did; a turn still running after the grace period is cancelled outright. `204` means stopping, not stopped; `404` if nothing is in flight.
 
 ## Telemetry
 
@@ -400,7 +412,7 @@ Only running agents with a shadow-mode decider are listed. The count looks back 
 
 **Scope:** `agents:read`
 
-Read one persona section. `{section}` is `soul`, `user`, or `memory` — corresponding to `SOUL.md`, `USER.md`, and `MEMORY.md`.
+Read one persona section. `{section}` is `identity`, `soul`, `user`, or `memory` — corresponding to `IDENTITY.md`, `SOUL.md`, `USER.md`, and `MEMORY.md`.
 
 ### `PUT /api/v1/agents/{name}/persona/{section}`
 
@@ -695,7 +707,13 @@ Starts a server-side judging pass over the run's outstanding blinded pairs with 
 
 **Scope:** `admin`
 
-Emergency stop: cancels all in-flight requests and pauses the scheduler.
+Emergency stop: cancels all in-flight requests and pauses the scheduler. Call `POST /api/v1/resume` to accept turns again.
+
+While panicked, every endpoint that starts a new turn refuses it with `503 Service Unavailable` until resume: `POST /api/v1/chat` (sync and SSE), skill and schedule dry-runs, `POST /api/v1/eval/runs`, and `POST /api/v1/eval/runs/{id}/judge`. WebSocket chat frames get a `panicked` error frame instead. Read-only endpoints keep working, so the dashboard can still show what happened.
+
+```json
+{ "error": "system is paused by an emergency stop; resume to continue" }
+```
 
 ### `POST /api/v1/resume`
 
@@ -914,12 +932,13 @@ Create an auto-approve rule.
 ```json
 {
   "agent": "default",
-  "tool_name": "web_search",
+  "tool": "web_search",
   "scope": "permanent"
 }
 ```
 
-- `scope`: `"session"` (in-memory, cleared on restart) or `"permanent"` (persisted in SQLite). `"config"` is rejected with `400` — config-scoped rules can only be declared in TOML.
+- `scope`: `"session"` (in-memory, cleared on restart; requires `conversation_id`) or `"permanent"` (persisted in SQLite, the default). `"config"` is rejected with `400` — config-scoped rules can only be declared in TOML.
+- `tool_add` and `plugin_add` are rejected with `400`: adding a tool server or plugin always needs a one-off operator approval and cannot be auto-approved.
 
 ### `DELETE /api/v1/auto-approve/{id}`
 
@@ -989,9 +1008,9 @@ Rotate an API key. Returns the new plaintext key once.
 
 ## Authentication
 
-All API endpoints (except health, setup, auth, and metrics) require authentication. Two mechanisms are supported:
+All API endpoints (except health, `openapi.json`, `llms.txt`, setup, `/auth/config`, `/auth/login`, `/auth/logout`, `/auth/session`, `/auth/oidc/login` and `/auth/callback` (the last two only when OIDC is enabled), the MCP OAuth callback, and metrics; `/api/v1/auth/*` needs `admin`) require authentication. Two mechanisms are supported:
 
-1. **Bearer token** — `Authorization: Bearer dk_...` header. API keys are scoped; a key with only `chat` scope cannot access `/api/v1/approvals`.
+1. **Bearer token** — `Authorization: Bearer dk_...` header. API keys are scoped; a key with only `chat` scope cannot access `/api/v1/approvals`. A key with the `admin` scope satisfies every scope requirement.
 2. **Session cookie** — set by the password or OIDC login flow. Used by the web dashboard.
 
 ```bash
@@ -1035,7 +1054,7 @@ Test OIDC provider reachability (fresh discovery, 10 s timeout).
 Set preferred login method (`auto`, `password`, or `apikey`).
 
 ```json
-{ "preferred_method": "password" }
+{ "preferred_login_method": "password" }
 ```
 
 ### `GET /api/v1/onboarding`
@@ -1265,7 +1284,7 @@ Remove a tool server. The process is stopped and the configuration is removed fr
 
 **Scope:** `tools:read`
 
-Get health status for a specific tool server. Returns `connected`, `error`, or `disabled` status with restart count, last error, and uptime.
+Get health status for a specific tool server. `status` is `connected`, `connecting`, `error`, `disabled`, `config_error`, `pending_auth` (OAuth not yet authorised) or `draining`; the response also carries the transport, restart count, last error, and uptime.
 
 ### `GET /api/v1/tools/{name}/defs`
 
