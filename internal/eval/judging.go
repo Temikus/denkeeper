@@ -43,6 +43,9 @@ type BlindedToolCall struct {
 	Arguments string `json:"arguments,omitempty"`
 	Result    string `json:"result,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Risks are agent.Risk* flags on a suppressed write. Without them a judge
+	// cannot tell a fresh create from an overwrite: both get the same result.
+	Risks []string `json:"risks,omitempty"`
 }
 
 // BlindedResponse is one side of a pair. Deliberately absent: variant name,
@@ -219,6 +222,7 @@ func blindSample(smp *Sample) BlindedResponse {
 			Arguments: rec.Arguments,
 			Result:    rec.Result,
 			Error:     rec.ErrorMsg,
+			Risks:     rec.Risks,
 		})
 	}
 	return out

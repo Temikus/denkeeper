@@ -82,6 +82,40 @@ func TestGetBlindedItem_LeaksNoIdentity(t *testing.T) {
 	}
 }
 
+// The suppressed result is identical for a fresh create and an overwrite, so
+// the flag is the judge's only way to tell them apart.
+func TestGetBlindedItem_CarriesRiskFlags(t *testing.T) {
+	f := newPairFixture(t, 1, []string{CategoryToolHeavy})
+	task := f.tasks[0]
+	trace, err := json.Marshal([]agent.ToolCallRecord{{
+		ToolName: "kv_delete", Round: 1, Outcome: "suppressed",
+		Risks: []string{agent.RiskDeleteLive},
+	}})
+	if err != nil {
+		t.Fatalf("marshalling trace: %v", err)
+	}
+	f.addSample(t, Sample{VariantID: f.variants[0].ID, TaskID: task.ID, Response: "kept it"})
+	f.addSample(t, Sample{VariantID: f.variants[1].ID, TaskID: task.ID, Response: "deleted it",
+		Trace: string(trace)})
+	f.createPairs(t)
+
+	items, err := f.store.ListItems(context.Background(), f.run.ID)
+	if err != nil || len(items) == 0 {
+		t.Fatalf("ListItems: %v (%d items)", err, len(items))
+	}
+	blinded, err := f.store.GetBlindedItem(context.Background(), items[0].ID)
+	if err != nil {
+		t.Fatalf("GetBlindedItem: %v", err)
+	}
+	side := blinded.ResponseA
+	if side.Response != "deleted it" {
+		side = blinded.ResponseB
+	}
+	if len(side.ToolCalls) != 1 || strings.Join(side.ToolCalls[0].Risks, ",") != agent.RiskDeleteLive {
+		t.Errorf("tool calls = %+v, want the delete_live flag", side.ToolCalls)
+	}
+}
+
 func TestGetBlindedItem_AppliesPresentationOrder(t *testing.T) {
 	f := newPairFixture(t, 1, []string{CategoryChat})
 	ctx := context.Background()

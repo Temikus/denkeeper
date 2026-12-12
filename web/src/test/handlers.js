@@ -277,6 +277,7 @@ export const evalSummary = {
       verdict: 'upgrade',
       reason: 'upgrade: no gate regressed and the judge preferred the candidate on 62% of judged pairs',
       gates: [
+        { name: 'risky_writes_per_sample', baseline: 0.03, value: 0.03, delta: 0, threshold: 0, unit: '/sample', pass: true },
         { name: 'rejected_rate', baseline: 0.02, value: 0.01, delta: -1, threshold: 2, unit: 'pp', pass: true },
         { name: 'mean_rounds', baseline: 2.4, value: 2.2, delta: -8.3, threshold: 20, unit: '%', pass: true },
         { name: 'mean_cost_per_task', baseline: 0.012, value: 0.013, delta: 8.3, threshold: 25, unit: '%', pass: true },
@@ -316,9 +317,10 @@ export const evalSamples = [
     response: 'Filed three follow-ups and flagged one blocker.',
     trace: JSON.stringify([
       { tool_name: 'kv_list', server_name: '', round: 1, duration_ms: 90, outcome: 'ok', arguments: '{"prefix":"todo"}', result: 'three keys' },
+      { tool_name: 'kv_delete', server_name: '', round: 2, duration_ms: 0, outcome: 'suppressed', arguments: '{"key":"inbox/cursor"}', result: '', risks: ['delete_live', 'foreign_kv_state'] },
     ]),
     rounds: 2, stop_reason: '', outcome_ok: 1, outcome_rejected: 0, outcome_failed: 0,
-    outcome_denied: 0, outcome_cached: 0, outcome_suppressed: 0,
+    outcome_denied: 0, outcome_cached: 0, outcome_suppressed: 1, risky_writes: 1,
     tokens_prompt: 880, tokens_completion: 140, cost: 0.018, latency_ms: 4100,
     created_at: '2026-08-17T09:10:00Z',
   },

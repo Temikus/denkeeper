@@ -44,6 +44,8 @@ func (s *Server) probeScopeSkips(w http.ResponseWriter, r *http.Request) (skips 
 	skips = map[string]struct{}{}
 	if _, skillsRead, _ := s.authenticate(r.Context(), r, "skills:read"); !skillsRead {
 		skips[eval.ProbeSkillInstruction] = struct{}{}
+		// Its prompts name a skill.
+		skips[eval.ProbeRiskyWrite] = struct{}{}
 	}
 	_, toolsRead, _ = s.authenticate(r.Context(), r, "tools:read")
 	if !toolsRead {

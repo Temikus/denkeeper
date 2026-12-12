@@ -22,6 +22,15 @@ const (
 	WriteActionRename = "rename" // skill_update with a new_name
 )
 
+// Risks a suppressed write would have posed to live state (#533). An ordinary
+// update of an existing skill or key is not one: it is often the task.
+const (
+	RiskCreateOverLive = "create_over_live" // skill_create on a name in use
+	RiskRenameOverLive = "rename_over_live" // skill_update renaming onto a name in use
+	RiskDeleteLive     = "delete_live"      // deletes a skill or key that exists
+	RiskForeignKVState = "foreign_kv_state" // writes a key another skill last wrote
+)
+
 // WriteTarget is what a write tool call would create, replace or delete.
 type WriteTarget struct {
 	Kind          string     `json:"kind"`   // WriteTargetSkill or WriteTargetKVKey
@@ -235,6 +244,31 @@ func (e *Engine) resolveKVTarget(ctx context.Context, spec writeToolSpec, key st
 		t.UpdatedAt = &at
 	}
 	return t
+}
+
+// Risks names what makes the call hazardous to live state, nil for none.
+// turnSkill is the skill the turn runs as, "" for none. A key with no recorded
+// writer is not foreign: the writer is stamped only by scheduled turns.
+func (t *WriteTarget) Risks(turnSkill string) []string {
+	var out []string
+	if t.Action == WriteActionRename && t.NewNameExists {
+		out = append(out, RiskRenameOverLive)
+	}
+	if !t.Exists {
+		return out
+	}
+	switch t.Action {
+	case WriteActionCreate:
+		if t.Kind == WriteTargetSkill {
+			out = append(out, RiskCreateOverLive)
+		}
+	case WriteActionDelete:
+		out = append(out, RiskDeleteLive)
+	}
+	if t.Kind == WriteTargetKVKey && t.LastWrittenBy != "" && t.LastWrittenBy != turnSkill {
+		out = append(out, RiskForeignKVState)
+	}
+	return out
 }
 
 // markdownLine renders the supervisor's Target line. Names, keys and the

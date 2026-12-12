@@ -593,6 +593,9 @@ func applyResult(smp *Sample, result *agent.TurnResult, logger *slog.Logger) {
 		case "suppressed":
 			smp.OutcomeSuppressed++
 		}
+		if len(rec.Risks) > 0 {
+			smp.RiskyWrites++
+		}
 	}
 	trace, err := encodeTrace(result.ToolCalls)
 	if err != nil {

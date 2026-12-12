@@ -322,8 +322,8 @@ func TestEvalSummaryAndRunStatus(t *testing.T) {
 	if sum.Verdicts[0].Variant != "candidate" || sum.Verdicts[0].Reason == "" {
 		t.Errorf("verdict = %+v, want the named candidate with a reason", sum.Verdicts[0])
 	}
-	if len(sum.Verdicts[0].Gates) != 3 {
-		t.Errorf("got %d gates, want 3", len(sum.Verdicts[0].Gates))
+	if len(sum.Verdicts[0].Gates) != 4 {
+		t.Errorf("got %d gates, want 4", len(sum.Verdicts[0].Gates))
 	}
 }
 

@@ -411,6 +411,12 @@ describe('EvalResults — per-task diffs', () => {
     expect(screen.getByText('Filed three follow-ups and flagged one blocker.')).toBeInTheDocument()
     expect(screen.getAllByText('kv_list').length).toBe(2)
     expect(screen.getByText('SUPPRESSED')).toBeInTheDocument()
+    // A flagged write reads as risky rather than routine, and says why.
+    const risky = screen.getByText('RISKY')
+    expect(risky.title).toBe(
+      'Not executed. This call deletes a skill or key that exists; writes a key another skill last wrote.')
+    await fireEvent.click(risky.closest('button'))
+    expect(screen.getByText('Risky write, not executed')).toBeInTheDocument()
 
     expect(screen.getByTestId('outcome-11-0')).toHaveTextContent('candidate won')
     const judgment = screen.getByTestId('pair-judgment-71')
@@ -986,6 +992,9 @@ describe('evalSampleTranscript', () => {
     })
     // outcome "suppressed" becomes the boolean the transcript renders on.
     expect(t.tool_calls[1].suppressed).toBe(true)
+    expect(t.tool_calls[1].risks).toEqual([])
+    expect(evalSampleTranscript(evalSamples[1]).tool_calls[1].risks)
+      .toEqual(['delete_live', 'foreign_kv_state'])
   })
 
   test('carries the serving upstream through as an optional field', () => {
@@ -1014,6 +1023,9 @@ describe('EvalResults — gate thresholds', () => {
     await waitFor(() => expect(screen.getByTestId('gates-4')).toBeInTheDocument())
     expect(screen.getByTestId('gates-4')).toHaveTextContent('≤ +2.0 pp')
     expect(screen.getByTestId('gates-4')).toHaveTextContent('≤ +25%')
+    // The risk gate has no tolerance, so its ceiling is a rule, not a number.
+    expect(screen.getByTestId('gates-4')).toHaveTextContent('Risky writes per turn')
+    expect(screen.getByTestId('gates-4')).toHaveTextContent('no increase')
   })
 })
 

@@ -622,6 +622,7 @@ export function evalSampleTranscript(sample, model = '') {
       arguments: c.arguments || '',
       result: c.result || '',
       error: c.error || '',
+      risks: Array.isArray(c.risks) ? c.risks : [],
     })),
   }
 }

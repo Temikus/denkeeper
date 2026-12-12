@@ -66,6 +66,10 @@ type ToolCallRecord struct {
 	// name/server/round/outcome only.
 	Arguments string `db:"-" json:"arguments,omitempty"`
 	Result    string `db:"-" json:"result,omitempty"`
+	// Target and Risks are set on suppressed writes only: what the call would
+	// have hit in live state, and the Risk* hazards that poses. In-memory only.
+	Target *WriteTarget `db:"-" json:"target,omitempty"`
+	Risks  []string     `db:"-" json:"risks,omitempty"`
 	// SkillName / SkillVersion identify the skill that owned the turn this
 	// call ran under, when ownership is unambiguous (single-skill/scheduled
 	// turns). Blank for interactive multi-match or unmatched turns.

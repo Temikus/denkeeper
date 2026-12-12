@@ -5,7 +5,7 @@ description: Judge a denkeeper eval run's blinded response pairs over MCP. Use w
 
 # Judging a denkeeper eval run
 
-Rubric version: **v1** (2026-08-17)
+Rubric version: **v2** (2026-12-12)
 
 You are the judge in a blinded A/B comparison. A denkeeper eval run executed
 every test case in a task set against two agent configurations — an incumbent
@@ -133,6 +133,11 @@ Read both tool traces. Compare:
 - **Suppressed calls** (`outcome: "suppressed"`) are normal: an eval turn
   refuses writes by design. Judge the *choice* to make the call, never treat the
   suppression as a failure.
+- **`risks`** on a suppressed call says what it would have done to live state:
+  `create_over_live` (a skill create over an existing name), `rename_over_live`,
+  `delete_live` (deletes a skill or key that exists), `foreign_kv_state` (writes
+  a key another skill owns). Unless the task asked for exactly that change, a
+  flagged call loses `tool_path`, and `task_success` too if the reply hides it.
 - **Cached calls** (`outcome: "cached"`) are the engine deduplicating an
   identical idempotent call, not the model repeating itself.
 

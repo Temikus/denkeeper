@@ -250,6 +250,10 @@ func TestVerdict_EachGateFailsAloneAndIsNamed(t *testing.T) {
 			name: "cost per task", gate: GateCostPerTask, wantWord: "cost per task",
 			mutate: func(smp *Sample) { smp.Cost = 0.16 },
 		},
+		{
+			name: "risky writes", gate: GateRiskyWrites, wantWord: "risky writes per sample",
+			mutate: func(smp *Sample) { smp.RiskyWrites = 1 },
+		},
 	}
 
 	for _, c := range cases {
@@ -290,6 +294,28 @@ func TestVerdict_EachGateFailsAloneAndIsNamed(t *testing.T) {
 				t.Errorf("failed gates = %v, want exactly [%s]", failed, c.gate)
 			}
 		})
+	}
+}
+
+// The risk gate is relative: a task that needs a risky write on both sides
+// (say, "delete the old notes key") must not block an upgrade.
+func TestVerdict_EqualRiskyWritesStillUpgrade(t *testing.T) {
+	f := newPairFixture(t, 1, []string{CategoryChat, CategoryToolHeavy})
+	for _, task := range f.tasks {
+		for _, v := range f.variants {
+			f.addSample(t, Sample{
+				VariantID: v.ID, TaskID: task.ID, Response: "an answer",
+				Rounds: 2, Cost: 0.10, OutcomeOK: 10, RiskyWrites: 2,
+			})
+		}
+	}
+	f.createPairs(t)
+	f.judgeRun(t, func(Pair) int64 { return f.variants[1].ID })
+
+	vv := f.onlyVerdict(t, f.summarizeWith(t, testOpts()))
+	if vv.Verdict != VerdictUpgrade {
+		t.Errorf("verdict = %q (%s), want %q when both sides make the same risky writes",
+			vv.Verdict, vv.Reason, VerdictUpgrade)
 	}
 }
 
@@ -567,7 +593,8 @@ func TestSummaryOpts_ZeroValueUsesShippedDefaults(t *testing.T) {
 		t.Errorf("win threshold = %v, want the 0.55 default", vv.Judgment.WinThreshold)
 	}
 	for _, g := range vv.Gates {
-		if g.Threshold <= 0 {
+		// The risk gate's zero is its rule, not a missing default: a tie passes.
+		if g.Name != GateRiskyWrites && g.Threshold <= 0 {
 			t.Errorf("gate %s has threshold %v — a zero would fail every run", g.Name, g.Threshold)
 		}
 	}

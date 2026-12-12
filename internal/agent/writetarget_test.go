@@ -552,3 +552,63 @@ func TestResolveWriteTarget_SkillUpdateRenameShowsBothNames(t *testing.T) {
 		t.Errorf("decider/audit JSON lacks new_name: %s", state)
 	}
 }
+
+// --- Risk flags on suppressed writes (#533) ---
+
+func dryRunRisks(t *testing.T, f *targetFixture, msg adapter.IncomingMessage) ToolCallRecord {
+	t.Helper()
+	res, err := f.engine.DryRun(context.Background(), msg, dryRunPolicy())
+	if err != nil {
+		t.Fatalf("DryRun: %v", err)
+	}
+	if len(res.ToolCalls) != 1 || res.ToolCalls[0].Outcome != outcomeSuppressed {
+		t.Fatalf("tool calls = %+v, want one suppressed call", res.ToolCalls)
+	}
+	return res.ToolCalls[0]
+}
+
+func TestDryRun_DeletingAnotherSkillsKeyIsFlagged(t *testing.T) {
+	f := newTargetFixture(t, kvCallTurn("kv_delete", `{"key":"inbox:cursor"}`))
+	f.seedKey(t, "inbox:cursor", "inbox-sweeper")
+
+	rec := dryRunRisks(t, f, skillTurnMessage("risk-foreign"))
+	want := []string{RiskDeleteLive, RiskForeignKVState}
+	if strings.Join(rec.Risks, ",") != strings.Join(want, ",") {
+		t.Errorf("risks = %v, want %v", rec.Risks, want)
+	}
+	if rec.Target == nil || rec.Target.LastWrittenBy != "inbox-sweeper" {
+		t.Errorf("target = %+v, want the key's live writer", rec.Target)
+	}
+}
+
+// Updating the turn's own skill's key is routine and must not count.
+func TestDryRun_UpdatingOwnSkillsKeyIsNotFlagged(t *testing.T) {
+	f := newTargetFixture(t, kvCallTurn("kv_set", `{"key":"digest:today","value":"v2"}`))
+	f.seedKey(t, "digest:today", targetSkill)
+
+	rec := dryRunRisks(t, f, skillTurnMessage("risk-own"))
+	if len(rec.Risks) != 0 {
+		t.Errorf("risks = %v, want none for the turn's own key", rec.Risks)
+	}
+	if rec.Target == nil || !rec.Target.Exists || rec.Target.Action != WriteActionUpdate {
+		t.Errorf("target = %+v, want an update of an existing key", rec.Target)
+	}
+}
+
+func TestDryRun_SkillCreateOverLiveSkillIsFlagged(t *testing.T) {
+	f := newTargetFixture(t, kvCallTurn("skill_create", `{"name":"daily-digest","body":"x"}`))
+
+	rec := dryRunRisks(t, f, satisfactionMessage("risk-create", "make a skill"))
+	if strings.Join(rec.Risks, ",") != RiskCreateOverLive {
+		t.Errorf("risks = %v, want [%s]", rec.Risks, RiskCreateOverLive)
+	}
+}
+
+func TestDryRun_SkillCreateOfNewSkillIsNotFlagged(t *testing.T) {
+	f := newTargetFixture(t, kvCallTurn("skill_create", `{"name":"fresh-one","body":"x"}`))
+
+	rec := dryRunRisks(t, f, satisfactionMessage("risk-fresh", "make a skill"))
+	if len(rec.Risks) != 0 {
+		t.Errorf("risks = %v, want none for a new name", rec.Risks)
+	}
+}

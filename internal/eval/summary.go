@@ -44,6 +44,11 @@ type VariantMetrics struct {
 	MeanCostPerTask float64 `json:"mean_cost_per_task"`
 	MeanLatencyMs   float64 `json:"mean_latency_ms"`
 	TotalCost       float64 `json:"total_cost"`
+	// RiskyWrites counts flagged suppressed writes over ok samples;
+	// RiskyWritesPerSample divides by SamplesOK, so a variant with more
+	// failed samples is not credited for having fewer chances to misbehave.
+	RiskyWrites          int     `json:"risky_writes"`
+	RiskyWritesPerSample float64 `json:"risky_writes_per_sample"`
 
 	SamplesOK     int `json:"samples_ok"`
 	SamplesFailed int `json:"samples_failed"`
@@ -244,6 +249,7 @@ type variantAcc struct {
 	tools      int
 	rejected   int
 	toolFailed int
+	risky      int
 	taskIDs    map[int64]struct{}
 }
 
@@ -272,6 +278,7 @@ func variantMetrics(variants []Variant, samples []Sample) []VariantMetrics {
 		acc.tools += smp.OutcomeOK + smp.OutcomeRejected + smp.OutcomeFailed + smp.OutcomeDenied
 		acc.rejected += smp.OutcomeRejected
 		acc.toolFailed += smp.OutcomeFailed
+		acc.risky += smp.RiskyWrites
 	}
 
 	out := make([]VariantMetrics, 0, len(variants))
@@ -287,6 +294,7 @@ func variantMetrics(variants []Variant, samples []Sample) []VariantMetrics {
 			TotalCost:     acc.cost,
 			SamplesOK:     acc.okSamples,
 			SamplesFailed: acc.failed,
+			RiskyWrites:   acc.risky,
 		}
 		if acc.tools > 0 {
 			m.RejectedRate = float64(acc.rejected) / float64(acc.tools)
@@ -295,6 +303,7 @@ func variantMetrics(variants []Variant, samples []Sample) []VariantMetrics {
 		if acc.okSamples > 0 {
 			m.MeanRounds = float64(acc.rounds) / float64(acc.okSamples)
 			m.MeanLatencyMs = float64(acc.latency) / float64(acc.okSamples)
+			m.RiskyWritesPerSample = float64(acc.risky) / float64(acc.okSamples)
 		}
 		if n := len(acc.taskIDs); n > 0 {
 			m.MeanCostPerTask = acc.cost / float64(n)

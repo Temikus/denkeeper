@@ -9430,6 +9430,12 @@
                 "result": {
                     "type": "string"
                 },
+                "risks": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "round": {
                     "type": "integer"
                 },
@@ -9445,6 +9451,14 @@
                 },
                 "success": {
                     "type": "boolean"
+                },
+                "target": {
+                    "description": "Target and Risks are set on suppressed writes only: what the call would\nhave hit in live state, and the Risk* hazards that poses. In-memory only.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Temikus_denkeeper_internal_agent.WriteTarget"
+                        }
+                    ]
                 },
                 "tool_name": {
                     "type": "string"
@@ -9475,6 +9489,42 @@
                     "type": "integer"
                 },
                 "note": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Temikus_denkeeper_internal_agent.WriteTarget": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "one of the WriteAction constants",
+                    "type": "string"
+                },
+                "exists": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "description": "WriteTargetSkill or WriteTargetKVKey",
+                    "type": "string"
+                },
+                "last_written_by": {
+                    "description": "KV only; \"\" = not recorded",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "skill name or KV key, as the model chose it",
+                    "type": "string"
+                },
+                "new_name": {
+                    "description": "rename only: the destination name",
+                    "type": "string"
+                },
+                "new_name_exists": {
+                    "description": "rename only: a skill already has NewName",
+                    "type": "boolean"
+                },
+                "updated_at": {
+                    "description": "KV only",
                     "type": "string"
                 }
             }
@@ -9856,7 +9906,10 @@
                     "type": "number"
                 },
                 "delta_rejected_pp": {
-                    "description": "Deltas mirror the three gates, restricted to this category's tasks.",
+                    "description": "Deltas mirror the gates, restricted to this category's tasks.",
+                    "type": "number"
+                },
+                "delta_risky_writes_per_sample": {
                     "type": "number"
                 },
                 "delta_rounds_pct": {
@@ -9964,7 +10017,7 @@
                     "type": "number"
                 },
                 "unit": {
-                    "description": "Unit is \"pp\" (percentage points, for rates) or \"%\" (relative change).",
+                    "description": "Unit is \"pp\" (percentage points, for rates), \"%\" (relative change) or\n\"/sample\" (an absolute difference in a per-sample count).",
                     "type": "string"
                 },
                 "value": {
@@ -10347,6 +10400,10 @@
                 "response": {
                     "type": "string"
                 },
+                "risky_writes": {
+                    "description": "RiskyWrites counts suppressed calls carrying an agent.Risk* flag.",
+                    "type": "integer"
+                },
                 "rounds": {
                     "type": "integer"
                 },
@@ -10664,6 +10721,13 @@
                 },
                 "rejected_rate": {
                     "description": "RejectedRate and FailedRate are tool-call level: the denominator is\nok+rejected+failed+denied. Cached and suppressed calls are excluded\nbecause nothing executed, so counting them would dilute both rates with\nnon-events.",
+                    "type": "number"
+                },
+                "risky_writes": {
+                    "description": "RiskyWrites counts flagged suppressed writes over ok samples;\nRiskyWritesPerSample divides by SamplesOK, so a variant with more\nfailed samples is not credited for having fewer chances to misbehave.",
+                    "type": "integer"
+                },
+                "risky_writes_per_sample": {
                     "type": "number"
                 },
                 "samples_failed": {

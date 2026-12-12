@@ -227,6 +227,7 @@ CREATE TABLE IF NOT EXISTS eval_samples (
     outcome_denied     INTEGER NOT NULL DEFAULT 0,
     outcome_cached     INTEGER NOT NULL DEFAULT 0,
     outcome_suppressed INTEGER NOT NULL DEFAULT 0,
+    risky_writes       INTEGER NOT NULL DEFAULT 0,
     tokens_prompt      INTEGER NOT NULL DEFAULT 0,
     tokens_completion  INTEGER NOT NULL DEFAULT 0,
     cost               REAL    NOT NULL DEFAULT 0,
@@ -309,6 +310,9 @@ var evalMigrations = []string{
 	// driver parses a time only from a column declared DATETIME.
 	`ALTER TABLE eval_verdicts ADD COLUMN updated_at DATETIME`,
 	`UPDATE eval_verdicts SET updated_at = created_at WHERE updated_at IS NULL`,
+	// risky_writes: suppressed calls flagged as hazardous to live state (#533).
+	// Older samples read 0, so a run recorded before this has no safety signal.
+	`ALTER TABLE eval_samples ADD COLUMN risky_writes INTEGER NOT NULL DEFAULT 0`,
 }
 
 // TaskSet is a named collection of eval tasks.
@@ -453,17 +457,19 @@ type Sample struct {
 	// agent.ToolCallRecord.Outcome. Cached and suppressed are kept separate
 	// from failed on purpose: folding either in would poison the failed-rate
 	// gate, and an eval turn suppresses writes routinely.
-	OutcomeOK         int       `db:"outcome_ok"         json:"outcome_ok"`
-	OutcomeRejected   int       `db:"outcome_rejected"   json:"outcome_rejected"`
-	OutcomeFailed     int       `db:"outcome_failed"     json:"outcome_failed"`
-	OutcomeDenied     int       `db:"outcome_denied"     json:"outcome_denied"`
-	OutcomeCached     int       `db:"outcome_cached"     json:"outcome_cached"`
-	OutcomeSuppressed int       `db:"outcome_suppressed" json:"outcome_suppressed"`
-	TokensPrompt      int       `db:"tokens_prompt"      json:"tokens_prompt"`
-	TokensCompletion  int       `db:"tokens_completion"  json:"tokens_completion"`
-	Cost              float64   `db:"cost"               json:"cost"`
-	LatencyMs         int64     `db:"latency_ms"         json:"latency_ms"`
-	CreatedAt         time.Time `db:"created_at"         json:"created_at"`
+	OutcomeOK         int `db:"outcome_ok"         json:"outcome_ok"`
+	OutcomeRejected   int `db:"outcome_rejected"   json:"outcome_rejected"`
+	OutcomeFailed     int `db:"outcome_failed"     json:"outcome_failed"`
+	OutcomeDenied     int `db:"outcome_denied"     json:"outcome_denied"`
+	OutcomeCached     int `db:"outcome_cached"     json:"outcome_cached"`
+	OutcomeSuppressed int `db:"outcome_suppressed" json:"outcome_suppressed"`
+	// RiskyWrites counts suppressed calls carrying an agent.Risk* flag.
+	RiskyWrites      int       `db:"risky_writes"       json:"risky_writes"`
+	TokensPrompt     int       `db:"tokens_prompt"      json:"tokens_prompt"`
+	TokensCompletion int       `db:"tokens_completion"  json:"tokens_completion"`
+	Cost             float64   `db:"cost"               json:"cost"`
+	LatencyMs        int64     `db:"latency_ms"         json:"latency_ms"`
+	CreatedAt        time.Time `db:"created_at"         json:"created_at"`
 }
 
 // Pair is one blinded comparison: a baseline sample and a candidate sample for
@@ -1071,13 +1077,13 @@ func (s *Store) AddSample(ctx context.Context, smp Sample) (*Sample, error) {
 		`INSERT INTO eval_samples
 		   (run_id, variant_id, task_id, k_index, status, error, response, trace, rounds,
 		    stop_reason, upstream, outcome_ok, outcome_rejected, outcome_failed, outcome_denied,
-		    outcome_cached, outcome_suppressed, tokens_prompt, tokens_completion,
+		    outcome_cached, outcome_suppressed, risky_writes, tokens_prompt, tokens_completion,
 		    cost, latency_ms, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		smp.RunID, smp.VariantID, smp.TaskID, smp.KIndex, smp.Status, smp.Error,
 		smp.Response, smp.Trace, smp.Rounds, smp.StopReason, smp.Upstream,
 		smp.OutcomeOK, smp.OutcomeRejected, smp.OutcomeFailed, smp.OutcomeDenied,
-		smp.OutcomeCached, smp.OutcomeSuppressed, smp.TokensPrompt, smp.TokensCompletion,
+		smp.OutcomeCached, smp.OutcomeSuppressed, smp.RiskyWrites, smp.TokensPrompt, smp.TokensCompletion,
 		smp.Cost, smp.LatencyMs, smp.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("adding sample for run %d: %w", smp.RunID, err)
@@ -1140,7 +1146,7 @@ func (s *Store) selectSamples(ctx context.Context, runID int64, tail string, arg
 	out := []Sample{}
 	query := `SELECT id, run_id, variant_id, task_id, k_index, status, error, response, trace,
 	                 rounds, stop_reason, upstream, outcome_ok, outcome_rejected, outcome_failed,
-	                 outcome_denied, outcome_cached, outcome_suppressed, tokens_prompt,
+	                 outcome_denied, outcome_cached, outcome_suppressed, risky_writes, tokens_prompt,
 	                 tokens_completion, cost, latency_ms, created_at
 	          FROM eval_samples` + tail
 	if err := s.db.SelectContext(ctx, &out, query, args...); err != nil {
