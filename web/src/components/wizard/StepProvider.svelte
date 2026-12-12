@@ -2,9 +2,10 @@
   import { onMount, onDestroy } from 'svelte'
   import { api } from '../../api.js'
   import { PROVIDERS, providerMeta } from './wizardContent.js'
+  import { isInsecureBaseURL } from '../../insecureURL.js'
 
-  // draft: { type, name, nameEdited, apiKey, baseURL, setDefault, saved,
-  //          probe: {status, message, models} }
+  // draft: { type, name, nameEdited, apiKey, baseURL, allowInsecure, setDefault,
+  //          saved, probe: {status, message, models} }
   // saved is the instance name once it is on the server (also on resume).
   let { draft = $bindable(), ready = $bindable(false) } = $props()
 
@@ -27,6 +28,10 @@
   let needsKey = $derived(meta.needsKey && !resumed)
   let rejected = $derived(draft.probe?.status === 'rejected')
   let unreachable = $derived(draft.probe?.status === 'unreachable')
+  // A key over plain http to a non-loopback host needs the opt-out, or the
+  // test and the save both fail.
+  let showInsecure = $derived(needsKey && !!draft.apiKey.trim() && isInsecureBaseURL(draft.baseURL))
+  let allowInsecure = $derived(showInsecure && !!draft.allowInsecure)
 
   // A name another provider already uses: saving would replace its key, so
   // the user has to say so first.
@@ -53,6 +58,7 @@
     draft.type = type
     if (!draft.nameEdited) draft.name = type
     draft.baseURL = ''
+    draft.allowInsecure = false
     draft.probe = null
     saveAnyway = false
     lastTested = ''
@@ -60,7 +66,7 @@
   }
 
   function probeKey() {
-    return `${draft.type}|${draft.apiKey}|${draft.baseURL}`
+    return `${draft.type}|${draft.apiKey}|${draft.baseURL}|${allowInsecure}`
   }
 
   // test checks the key (or the stored key on resume) without saving it.
@@ -74,7 +80,12 @@
     lastTested = probeKey()
     const body = resumed && !draft.apiKey
       ? { name: draft.saved }
-      : { type: draft.type, api_key: draft.apiKey.trim() || undefined, base_url: draft.baseURL.trim() || undefined }
+      : {
+          type: draft.type,
+          api_key: draft.apiKey.trim() || undefined,
+          base_url: draft.baseURL.trim() || undefined,
+          allow_insecure_base_url: allowInsecure || undefined,
+        }
     try {
       const res = await api.testLLMProvider(body, controller.signal)
       if (mine === seq) draft.probe = res
@@ -115,6 +126,7 @@
       const fields = {
         api_key: draft.apiKey.trim() || undefined,
         base_url: draft.baseURL.trim() || undefined,
+        allow_insecure_base_url: allowInsecure || undefined,
       }
       if (existing.includes(name)) {
         await api.updateLLMProvider(name, fields)
@@ -247,6 +259,18 @@
             </div>
           {/if}
         </div>
+        {#if showInsecure}
+          <div>
+            <label class="toggle-row">
+              <span class="switch switch-sm">
+                <input type="checkbox" bind:checked={draft.allowInsecure} onchange={() => setTimeout(checkKey, 0)} disabled={saving} data-testid="wizard-provider-insecure" />
+                <span class="switch-slider"></span>
+              </span>
+              <span>Allow plain http</span>
+            </label>
+            <p class="wz-hint">This sends the API key unencrypted. Only use it for a server on a network you trust.</p>
+          </div>
+        {/if}
         <label class="toggle-row">
           <span class="switch switch-sm">
             <input type="checkbox" bind:checked={draft.setDefault} disabled={saving} />

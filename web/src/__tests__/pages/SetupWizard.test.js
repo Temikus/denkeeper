@@ -111,6 +111,30 @@ describe('SetupWizard', () => {
     expect(screen.getByTestId('wizard-rail-provider')).toHaveTextContent('anthropic · key works')
   })
 
+  test('a key on a LAN http URL can opt out of https for the test and the save', async () => {
+    const tests = record('post', '/api/v1/llm/providers/test', () => HttpResponse.json({ status: 'ok', message: 'Key works. 1 model available.', model_count: 1 }))
+    const creates = record('post', '/api/v1/llm/providers', () => HttpResponse.json({ name: 'openai', status: 'created', default: true }, { status: 201 }))
+
+    render(SetupWizard)
+    await headingIs("Let's set up")
+    await fireEvent.click(continueBtn())
+    await headingIs('Connect a provider')
+    await fireEvent.click(screen.getByTestId('wizard-provider-openai').querySelector('input'))
+    await fireEvent.input(await screen.findByTestId('wizard-provider-apikey'), { target: { value: 'sk-lan' } })
+    await fireEvent.click(screen.getByText('Advanced'))
+    const url = screen.getByTestId('wizard-provider-baseurl')
+
+    await fireEvent.input(url, { target: { value: 'https://192.168.1.10:8000/v1' } })
+    expect(screen.queryByTestId('wizard-provider-insecure')).not.toBeInTheDocument()
+    await fireEvent.input(url, { target: { value: 'http://192.168.1.10:8000/v1' } })
+    await fireEvent.click(await screen.findByTestId('wizard-provider-insecure'))
+
+    await waitFor(() => expect(tests.at(-1)).toMatchObject({ base_url: 'http://192.168.1.10:8000/v1', allow_insecure_base_url: true }))
+    await fireEvent.click(continueBtn())
+    await headingIs('Create an agent')
+    expect(creates[0]).toMatchObject({ type: 'openai', base_url: 'http://192.168.1.10:8000/v1', allow_insecure_base_url: true })
+  })
+
   test('a rejected key blocks Continue until Save anyway', async () => {
     record('post', '/api/v1/llm/providers/test', () => HttpResponse.json({ status: 'rejected', message: 'Anthropic says this key is not valid.' }))
 
