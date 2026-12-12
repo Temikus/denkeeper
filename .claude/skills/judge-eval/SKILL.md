@@ -21,15 +21,19 @@ looks like a bigger model", stop and go back to the response.
 
 ## Setup
 
-The tools come from denkeeper's MCP server. The judging key needs exactly two
-scopes and nothing else:
+The tools come from denkeeper's MCP server. The judging key needs `eval:read`
+and `eval:write`, plus `eval:operator` when the operator calibrates over the
+same session (step 2), and nothing else:
 
 ```bash
-denkeeper keys create judge --scopes eval:read,eval:write
+denkeeper keys create judge --scopes eval:read,eval:write,eval:operator
 ```
 
 A judge key with wider scopes can start runs and spend money; this one can read
-pairs and write verdicts, and that is all it should ever be able to do.
+pairs and write verdicts, and that is all it should ever be able to do. Every
+verdict is recorded under the key's name; only `eval:operator` lets a call
+record as `operator`. For a headless run with no calibration, leave
+`eval:operator` off.
 
 Add the server to Claude Code (adjust host and key):
 
