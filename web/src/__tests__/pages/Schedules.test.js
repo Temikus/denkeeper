@@ -349,6 +349,26 @@ describe('Schedules page', () => {
     expect(modal.textContent).toContain('daily-check')
   })
 
+  test('delete shows the warning the server returns', async () => {
+    const warning = 'skill "report" has no trigger and no other schedule, so without "daily-check" it runs on every turn'
+    server.use(
+      http.get('/api/v1/schedules', () =>
+        HttpResponse.json([
+          { name: 'daily-check', expression: '0 9 * * *', skill: 'report', channel: 'telegram:123', enabled: true },
+        ])
+      ),
+      http.delete('/api/v1/schedules/daily-check', () =>
+        HttpResponse.json({ name: 'daily-check', status: 'deleted', warnings: [warning] })
+      )
+    )
+
+    render(Schedules)
+    await fireEvent.click(await screen.findByLabelText('Delete daily-check'))
+    await fireEvent.click(within(screen.getByTestId('delete-confirm')).getByText('Delete'))
+
+    expect(await screen.findByTestId('delete-warning')).toHaveTextContent(warning)
+  })
+
   test('channel and agent fields render as dropdowns with known options', async () => {
     server.use(
       http.get('/api/v1/channels', () =>

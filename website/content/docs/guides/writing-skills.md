@@ -75,13 +75,13 @@ triggers:
 ...
 ```
 
-The fields are the same. Keys Denkeeper does not read are kept when the skill is edited, and the skill stays YAML. New skills are written as TOML. A YAML skill with no `triggers` is ambient, so its body goes into every prompt, except while a tool it lists under `requires.tools` is unavailable. Some YAML features are refused; see [YAML frontmatter](/docs/concepts/skills/#yaml-frontmatter) for the rules and for what an edit keeps.
+The fields are the same. Keys Denkeeper does not read are kept when the skill is edited, and the skill stays YAML. New skills are written as TOML. A YAML skill with no `triggers` that no schedule names is ambient, so its body goes into every prompt, except while a tool it lists under `requires.tools` is unavailable. Some YAML features are refused; see [YAML frontmatter](/docs/concepts/skills/#yaml-frontmatter) for the rules and for what an edit keeps.
 
 ## Trigger types
 
 - **`command:name`** — activates when the user's message starts with `/name` or `!name` (case-insensitive), on any adapter or channel — Telegram, Discord, the web dashboard, or the REST chat API
-- **`schedule:<name>`** — marks the skill as scheduler-driven. Timing comes from a `[[schedules]]` entry whose `skill` field names this skill; without one, the skill never fires. Skill writes (REST, MCP, or the agent itself) reject a newly added `<name>` that isn't an existing schedule; triggers the skill already carries, and a bare `schedule:`, are accepted
-- **No triggers** — *ambient*: always included in the system prompt, and matched on every turn
+- **A schedule** — a `[[schedules]]` entry whose `skill` field names this skill runs it. The skill does not name the schedule: skill writes (REST, MCP, or the agent itself) refuse a `schedule:` trigger, and any edit removes one an older skill still has. `scheduled_by` lists the schedules that run a skill
+- **No triggers** — *ambient*: always included in the system prompt, and matched on every turn, unless a schedule (enabled or paused) names the skill
 
 The distinction between ambient and scheduled matters for `max_tool_rounds` and `max_output_tokens`: each cap applies only when a single skill explicitly drives the turn (a command match, or a schedule naming it). An ambient skill matches every message, so capping on it would throttle unrelated conversation — it is deliberately exempt.
 
@@ -110,7 +110,7 @@ The declaration also narrows the tool list sent to the model. On a turn where at
 
 - Declare **everything** the skill calls. A tool you forget is invisible for that turn, not merely undocumented.
 - A turn where no active skill declares anything advertises every tool, as before. The narrowing is opt-in per turn, the same way the field is.
-- An ambient skill (no triggers) matches every message, so a declaration on one narrows ordinary conversation too. Put `requires.tools` on command- or schedule-driven skills unless that is what you want.
+- An ambient skill (no triggers, and no schedule names it) matches every message, so a declaration on one narrows ordinary conversation too. Put `requires.tools` on command- or schedule-driven skills unless that is what you want.
 - The agent's own management tools (skills, persona, schedules, KV) are never hidden — otherwise a mistyped declaration would be unfixable from the inside.
 
 ## Agent-specific skills

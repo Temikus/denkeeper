@@ -8,11 +8,15 @@ import (
 type MatchContext struct {
 	MessageText string // the user's message
 	SkillName   string // set when a schedule fires for a specific skill
+	// Schedules has a key for every skill a schedule targets, enabled or not.
+	// A trigger-less skill with a key is not ambient: it runs only when its
+	// schedule fires.
+	Schedules map[string][]string
 }
 
 // MatchSkills returns the subset of skills that should be injected for this message.
-// Skills with no triggers are always included. Otherwise, a skill is included if
-// any of its triggers match the context.
+// Skills with no triggers are always included unless a schedule targets them.
+// Otherwise, a skill is included if any of its triggers match the context.
 //
 // Matching keys off ParsedTriggers, never the raw Triggers strings. Every Skill
 // reaching this function is expected to have come from ParseFile, which fills
@@ -24,7 +28,7 @@ type MatchContext struct {
 func MatchSkills(skills []Skill, ctx MatchContext) []Skill {
 	var matched []Skill
 	for _, s := range skills {
-		if len(s.ParsedTriggers) == 0 {
+		if isAmbient(s, ctx.Schedules) {
 			matched = append(matched, s)
 			continue
 		}
@@ -79,4 +83,11 @@ func commandMatches(cmd, text string) bool {
 	}
 
 	return strings.EqualFold(first[1:], cmd)
+}
+
+// isAmbient reports whether s rides along on every turn: no triggers, and no
+// schedule (enabled or paused) names it.
+func isAmbient(s Skill, schedules map[string][]string) bool {
+	_, scheduled := schedules[s.Name]
+	return len(s.ParsedTriggers) == 0 && !scheduled
 }

@@ -196,3 +196,41 @@ func TestSkillIndex_DryRunPolicySameText(t *testing.T) {
 		t.Fatalf("dry-run index differs:\n%q\n---\n%q", live, dry)
 	}
 }
+
+const reviewBody = "REVIEW-BODY-MARKER"
+
+// reviewInOrdinaryTurn registers one schedule for a trigger-less skill and
+// reports whether its body reaches an ordinary turn. The scheduled turn must
+// always inject it.
+func reviewInOrdinaryTurn(t *testing.T, agentName string, enabled bool) bool {
+	t.Helper()
+	sched := scheduler.New(testLogger(), nil)
+	registerSchedule(t, sched, "weekly", "review", agentName, enabled)
+	e := newSatisfactionEngine(t, nil, []skill.Skill{skilltest.New("review", "Weekly review", nil, reviewBody)}, nil)
+	e.SetScheduler(sched)
+
+	msg := satisfactionMessage("index", "")
+	msg.SkillName = "review"
+	if !strings.Contains(e.buildSystemPrompt(nil, msg, nil).prompt, reviewBody) {
+		t.Error("body missing on the scheduled turn")
+	}
+	return strings.Contains(promptFor(e, "hi"), reviewBody)
+}
+
+func TestSkillMatch_TriggerlessSkillWithSchedule_NotAmbient(t *testing.T) {
+	if reviewInOrdinaryTurn(t, "default", true) {
+		t.Error("scheduled skill body injected into an ordinary turn")
+	}
+}
+
+func TestSkillMatch_TriggerlessSkillWithPausedSchedule_NotAmbient(t *testing.T) {
+	if reviewInOrdinaryTurn(t, "default", false) {
+		t.Error("pausing the schedule made the skill ambient")
+	}
+}
+
+func TestSkillMatch_TriggerlessSkillWithOtherAgentsSchedule_Ambient(t *testing.T) {
+	if !reviewInOrdinaryTurn(t, "someone-else", true) {
+		t.Error("another agent's schedule should not count")
+	}
+}

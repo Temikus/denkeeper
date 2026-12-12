@@ -111,7 +111,7 @@ func (s *Server) registerSkillTools() {
 					"name":        {"type": "string",  "description": "Unique skill slug (e.g. send-daily-report)"},
 					"description":{"type": "string",  "description": "One-line description of what this skill does"},
 					"version":     {"type": "string",  "description": "Semver string, e.g. 1.0.0"},
-					"triggers":    {"type": "array", "items": {"type": "string"}, "description": "Trigger strings, e.g. [\"command:skill-name\", \"schedule:schedule-name\"]. A schedule: trigger must name an existing schedule."},
+					"triggers":    {"type": "array", "items": {"type": "string"}, "description": "Trigger strings, e.g. [\"command:skill-name\"]. To run the skill on a schedule, set the schedule's skill instead: skills do not carry schedule: triggers."},
 					"body":        {"type": "string",  "description": "Markdown body — the skill instructions"},
 					"max_tool_rounds": {"type": "integer", "minimum": 0, "description": "Optional cap on tool-call ROUNDS (not calls) for turns this skill drives. Omit or 0 for no cap; it can only lower the agent's budget, never raise it. Prefer this over telling the model in the body to count its own tool calls."},
 					"max_output_tokens": {"type": "integer", "minimum": 0, "description": "Optional cap on output tokens per completion for turns this skill drives. Omit or 0 for no skill cap. It lowers a cap set on the agent or in [llm], and is sent as is when neither sets one."},
@@ -125,7 +125,7 @@ func (s *Server) registerSkillTools() {
 	if s.deps.GetSkills != nil {
 		s.mcpServer.AddTool(&mcp.Tool{
 			Name:        "skill_list",
-			Description: "Return the list of skills currently loaded for this agent.",
+			Description: "Return the list of skills currently loaded for this agent. scheduled_by names the schedules that run each skill.",
 			InputSchema: json.RawMessage(`{"type": "object", "properties": {}}`),
 		}, s.handleSkillList)
 	}
@@ -133,7 +133,7 @@ func (s *Server) registerSkillTools() {
 	if s.deps.GetSkill != nil {
 		s.mcpServer.AddTool(&mcp.Tool{
 			Name:        "skill_get",
-			Description: "Return the full details of a skill including its body content.",
+			Description: "Return the full details of a skill including its body content. scheduled_by names the schedules that run it.",
 			InputSchema: json.RawMessage(`{
 				"type": "object",
 				"properties": {
@@ -155,7 +155,7 @@ func (s *Server) registerSkillTools() {
 					"new_name":    {"type": "string",  "description": "Rename the skill to this name (omit to keep current name)"},
 					"description":{"type": "string",  "description": "New description (omit to keep current)"},
 					"version":     {"type": "string",  "description": "New version (omit to keep current)"},
-					"triggers":    {"type": "array", "items": {"type": "string"}, "description": "New triggers (omit to keep current). A newly added schedule: trigger must name an existing schedule."},
+					"triggers":    {"type": "array", "items": {"type": "string"}, "description": "New triggers (omit to keep current). schedule: triggers are refused, and any edit removes the ones a skill already has: a schedule names the skill it runs."},
 					"body":        {"type": "string",  "description": "New markdown body (omit to keep current)"},
 					"max_tool_rounds": {"type": "integer", "minimum": 0, "description": "New cap on tool-call ROUNDS (not calls) for turns this skill drives; 0 removes the cap (omit to keep current). It can only lower the agent's budget, never raise it."},
 					"max_output_tokens": {"type": "integer", "minimum": 0, "description": "New cap on output tokens per completion for turns this skill drives; 0 removes the cap (omit to keep current). It lowers a cap set on the agent or in [llm], and is sent as is when neither sets one."},
@@ -502,6 +502,7 @@ func (s *Server) handleSkillList(_ context.Context, _ *mcp.CallToolRequest) (*mc
 		Version     string   `json:"version"`
 		Triggers    []string `json:"triggers"`
 		SubFiles    []string `json:"sub_files,omitempty"`
+		ScheduledBy []string `json:"scheduled_by,omitempty"`
 	}
 
 	skills := s.deps.GetSkills()
@@ -513,6 +514,7 @@ func (s *Server) handleSkillList(_ context.Context, _ *mcp.CallToolRequest) (*mc
 			Version:     sk.Version,
 			Triggers:    sk.Triggers,
 			SubFiles:    sk.SubFileNames,
+			ScheduledBy: SchedulesForSkill(s.scheduleLookup(), s.deps.AgentName, sk.Name),
 		}
 	}
 
@@ -555,6 +557,7 @@ func (s *Server) handleSkillGet(_ context.Context, req *mcp.CallToolRequest) (*m
 		MaxToolRounds   int      `json:"max_tool_rounds,omitempty"`
 		MaxOutputTokens int      `json:"max_output_tokens,omitempty"`
 		RequiresTools   []string `json:"requires_tools,omitempty"`
+		ScheduledBy     []string `json:"scheduled_by,omitempty"`
 	}
 
 	data, err := json.MarshalIndent(skillDetail{
@@ -567,6 +570,7 @@ func (s *Server) handleSkillGet(_ context.Context, req *mcp.CallToolRequest) (*m
 		MaxToolRounds:   sk.MaxToolRounds,
 		MaxOutputTokens: sk.MaxOutputTokens,
 		RequiresTools:   sk.Requires.Tools,
+		ScheduledBy:     SchedulesForSkill(s.scheduleLookup(), s.deps.AgentName, sk.Name),
 	}, "", "  ")
 	if err != nil {
 		return toolError("marshaling skill: " + err.Error()), nil
@@ -601,6 +605,7 @@ func MergeSkillFields(name string, existing skill.Skill, desc, ver *string, trig
 	if triggers != nil {
 		trig = triggers
 	}
+	trig = dropScheduleTriggers(trig, existing.Triggers)
 	b := existing.Body
 	if body != nil {
 		b = *body
@@ -1415,9 +1420,11 @@ func (s *Server) handleScheduleDelete(ctx context.Context, req *mcp.CallToolRequ
 		return toolError("name is required"), nil
 	}
 
-	if _, ok := s.ownsSchedule(input.Name); !ok {
+	entry, ok := s.ownsSchedule(input.Name)
+	if !ok {
 		return toolError(fmt.Sprintf("schedule %q not found", input.Name)), nil
 	}
+	warning := UnscheduleWarning(s.scheduleLookup(), entry, s.deps.GetSkill)
 
 	schedRef := s.deps.Sched
 	configPath := s.deps.ConfigPath
@@ -1436,8 +1443,15 @@ func (s *Server) handleScheduleDelete(ctx context.Context, req *mcp.CallToolRequ
 		return nil
 	})
 
-	return applyOrSubmit(ctx, s.deps, approval.ActionKindModifySchedule,
+	res, err := applyOrSubmit(ctx, s.deps, approval.ActionKindModifySchedule,
 		"Delete schedule: "+input.Name, input.Name, applyFn, false)
+	if err != nil || res.IsError || warning == "" {
+		return res, err
+	}
+	if tc, ok := res.Content[0].(*mcp.TextContent); ok {
+		tc.Text += FormatSkillWarnings([]string{warning})
+	}
+	return res, nil
 }
 
 func (s *Server) handleSetFallback(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1854,11 +1868,7 @@ func applyOrSubmit(
 // applyLintedSkill runs LintSkillWrite before applyOrSubmit and appends any
 // warnings to the success text.
 func (s *Server) applyLintedSkill(ctx context.Context, prior *skill.Skill, kind approval.ActionKind, summary, payload string, fn approval.ActionFunc) (*mcp.CallToolResult, error) {
-	var sched ScheduleLookup
-	if s.deps.Sched != nil {
-		sched = s.deps.Sched
-	}
-	warnings, err := LintSkillWrite(sched, prior, payload)
+	warnings, err := LintSkillWrite(s.scheduleLookup(), s.deps.AgentName, prior, payload)
 	if err != nil {
 		return toolError(err.Error()), nil
 	}

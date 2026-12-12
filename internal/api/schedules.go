@@ -11,6 +11,7 @@ import (
 	"github.com/Temikus/denkeeper/internal/configmcp"
 	"github.com/Temikus/denkeeper/internal/scheduler"
 	"github.com/Temikus/denkeeper/internal/security"
+	"github.com/Temikus/denkeeper/internal/skill"
 )
 
 // ---------------------------------------------------------------------------
@@ -296,10 +297,11 @@ func (s *Server) handleUpdateSchedule(w http.ResponseWriter, r *http.Request) {
 
 // handleDeleteSchedule godoc
 // @Summary Delete a schedule
-// @Description Unregisters a schedule from the scheduler and removes it from the TOML config file.
+// @Description Unregisters a schedule from the scheduler and removes it from the TOML config file. Answers 200 with warnings instead of 204 when the delete leaves the schedule's skill with no trigger and no other schedule, so it runs on every turn.
 // @Tags schedules
 // @Security BearerAuth
 // @Param name path string true "Schedule name"
+// @Success 200 {object} scheduleDeleteResponse "Schedule deleted, with warnings"
 // @Success 204 "Schedule deleted"
 // @Failure 404 {object} map[string]string "Schedule not found"
 // @Failure 503 {object} map[string]string "Schedule management not available"
@@ -313,6 +315,16 @@ func (s *Server) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := r.PathValue("name")
+	var warning string
+	if entry, ok := s.deps.Scheduler.GetEntry(name); ok {
+		var getSkill func(string) (skill.Skill, bool)
+		if s.deps.Dispatcher != nil {
+			if e := s.deps.Dispatcher.Agent(entry.Agent); e != nil {
+				getSkill = e.GetSkill
+			}
+		}
+		warning = configmcp.UnscheduleWarning(s.scheduleLookup(), entry, getSkill)
+	}
 	if err := s.deps.Scheduler.Unregister(name); err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": fmt.Sprintf("schedule %q not found", name)})
 		return
@@ -323,5 +335,16 @@ func (s *Server) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.logger.Info("schedule deleted via API", "name", name)
+	if warning != "" {
+		writeJSON(w, http.StatusOK, scheduleDeleteResponse{Name: name, Status: "deleted", Warnings: []string{warning}})
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// scheduleDeleteResponse is the delete result when there is a warning.
+type scheduleDeleteResponse struct {
+	Name     string   `json:"name"`
+	Status   string   `json:"status"`
+	Warnings []string `json:"warnings"`
 }

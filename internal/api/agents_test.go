@@ -840,3 +840,36 @@ func TestAgentDetail_OmitsSupervisorFieldsWhenUnset(t *testing.T) {
 		t.Errorf("supervisor_max_args_bytes should be absent when unset, got %v", resp["supervisor_max_args_bytes"])
 	}
 }
+
+// A schedule's job captures its agent, so a rename must re-register it under
+// the new name; otherwise the renamed agent's scheduled skills read as ambient.
+func TestAgentConfigUpdate_RenameMovesSchedules(t *testing.T) {
+	cfg := testConfig(allScopesKey())
+	deps := testDepsWithAgent("alice")
+	if err := deps.Scheduler.Register(scheduler.Config{
+		Name: "alice-weekly", Type: string(scheduler.ScheduleTypeAgent),
+		Agent: "alice", Schedule: "@weekly", Skill: "review", Headless: true, Enabled: false,
+	}, func(scheduler.Entry) {}); err != nil {
+		t.Fatalf("registering schedule: %v", err)
+	}
+	srv := New(cfg, deps, testLogger())
+
+	body, _ := json.Marshal(map[string]any{"name": "bob"})
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/agents/alice", bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer dk-test-key")
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	srv.httpServer.Handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	entry, ok := deps.Scheduler.GetEntry("alice-weekly")
+	if !ok {
+		t.Fatal("schedule lost during rename")
+	}
+	if entry.Agent != "bob" || entry.Skill != "review" || entry.Enabled || !entry.Headless {
+		t.Errorf("entry = agent %q skill %q enabled %v headless %v, want bob/review/false/true",
+			entry.Agent, entry.Skill, entry.Enabled, entry.Headless)
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/Temikus/denkeeper/internal/config"
 	"github.com/Temikus/denkeeper/internal/configmcp"
 	"github.com/Temikus/denkeeper/internal/scheduler"
+	"github.com/Temikus/denkeeper/internal/skill"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -271,9 +272,11 @@ func (s *Server) handleScheduleDelete(ctx context.Context, _ *mcp.CallToolReques
 		return toolError("name is required"), nil, nil
 	}
 
-	if _, ok := s.deps.Scheduler.GetEntry(input.Name); !ok {
+	entry, ok := s.deps.Scheduler.GetEntry(input.Name)
+	if !ok {
 		return toolError(fmt.Sprintf("schedule %q not found", input.Name)), nil, nil
 	}
+	warning := configmcp.UnscheduleWarning(s.scheduleLookup(), entry, s.agentSkill(entry.Agent))
 
 	if err := s.deps.Scheduler.Unregister(input.Name); err != nil {
 		return toolError("unregistering schedule: " + err.Error()), nil, nil
@@ -286,7 +289,21 @@ func (s *Server) handleScheduleDelete(ctx context.Context, _ *mcp.CallToolReques
 		}
 	}
 
+	if warning != "" {
+		return toolText("schedule deleted: " + input.Name + configmcp.FormatSkillWarnings([]string{warning})), nil, nil
+	}
 	return toolText("schedule deleted: " + input.Name), nil, nil
+}
+
+// agentSkill returns agentName's skill lookup, or nil when the agent is gone.
+func (s *Server) agentSkill(agentName string) func(string) (skill.Skill, bool) {
+	if s.deps.Dispatcher == nil {
+		return nil
+	}
+	if e := s.deps.Dispatcher.Agent(agentName); e != nil {
+		return e.GetSkill
+	}
+	return nil
 }
 
 func validateScheduleCreateInput(input scheduleCreateInput) string {

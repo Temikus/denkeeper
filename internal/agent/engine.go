@@ -1386,6 +1386,7 @@ Today is %s %s (ISO week %04d-W%02d, %s). This date is authoritative — never i
 	matched := skill.MatchSkills(skills, skill.MatchContext{
 		MessageText: msg.Text,
 		SkillName:   msg.SkillName,
+		Schedules:   e.skillSchedules(),
 	})
 	active, droppedMissing := e.filterUnsatisfiedSkills(matched, msg)
 	// The not-found warning is deliberately evaluated against the pre-filter

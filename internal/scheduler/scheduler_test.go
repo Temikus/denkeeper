@@ -779,3 +779,28 @@ func TestScheduler_Resume_Idempotent(t *testing.T) {
 	}
 	s.Stop()
 }
+
+// An entry registered while paused waits for Resume, as Pause documents; a
+// re-registration during an emergency stop must not restart its schedule.
+func TestScheduler_RegisterAndStartWhilePaused_WaitsForResume(t *testing.T) {
+	s := New(discardLogger(), nil)
+	s.Pause()
+
+	var count int32
+	if err := s.RegisterAndStart(Config{
+		Name: "tick", Type: "agent", Schedule: "@every 20ms", Enabled: true,
+	}, func(Entry) { atomic.AddInt32(&count, 1) }); err != nil {
+		t.Fatalf("RegisterAndStart: %v", err)
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := atomic.LoadInt32(&count); got != 0 {
+		t.Fatalf("fired %d times while paused", got)
+	}
+
+	s.Resume()
+	time.Sleep(100 * time.Millisecond)
+	if atomic.LoadInt32(&count) == 0 {
+		t.Error("expected fires after resume")
+	}
+	s.Stop()
+}

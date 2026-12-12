@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,30 +29,9 @@ func lintSkillServer(t *testing.T, dir string) *Server {
 	return s
 }
 
-func TestSkillCreate_ScheduleTriggerForMissingSchedule_Rejected(t *testing.T) {
+func TestSkillCreate_ScheduleTrigger_Rejected(t *testing.T) {
 	dir := t.TempDir()
 	s := lintSkillServer(t, dir)
-
-	res, _, err := s.handleSkillCreate(writeScope(t), nil, skillCreateInput{
-		Agent:    "test-agent",
-		Name:     "review",
-		Version:  "1.0.0",
-		Body:     "Review skills.",
-		Triggers: []string{"schedule:weekly-review-sun-9am"},
-	})
-	if err != nil {
-		t.Fatalf("handler error: %v", err)
-	}
-	if !res.IsError {
-		t.Fatalf("expected rejection, got: %s", toolResultText(res))
-	}
-	if _, statErr := os.Stat(filepath.Join(dir, "review.md")); !os.IsNotExist(statErr) {
-		t.Errorf("rejected skill was written to disk (stat err = %v)", statErr)
-	}
-}
-
-func TestSkillCreate_ScheduledWithoutRoundCap_Warns(t *testing.T) {
-	s := lintSkillServer(t, t.TempDir())
 
 	res, _, err := s.handleSkillCreate(writeScope(t), nil, skillCreateInput{
 		Agent:    "test-agent",
@@ -63,15 +43,43 @@ func TestSkillCreate_ScheduledWithoutRoundCap_Warns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
+	if !res.IsError || !strings.Contains(toolResultText(res), "schedule's skill") {
+		t.Fatalf("expected the schedule-trigger refusal, got: %s", toolResultText(res))
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "review.md")); !os.IsNotExist(statErr) {
+		t.Errorf("rejected skill was written to disk (stat err = %v)", statErr)
+	}
+}
+
+func TestSkillCreate_ScheduledWithoutRoundCap_Warns(t *testing.T) {
+	s := lintSkillServer(t, t.TempDir())
+
+	res, _, err := s.handleSkillCreate(writeScope(t), nil, skillCreateInput{
+		Agent:   "test-agent",
+		Name:    "review",
+		Version: "1.0.0",
+		Body:    "Review skills.",
+	})
+	if err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
 	if res.IsError {
 		t.Fatalf("a missing cap is a warning, not an error: %s", toolResultText(res))
 	}
 	if !strings.Contains(toolResultText(res), "max_tool_rounds") {
 		t.Errorf("expected max_tool_rounds warning: %s", toolResultText(res))
 	}
+
+	got, _, err := s.handleSkillGet(withScopes(context.Background(), []string{"skills:read"}), nil, skillGetInput{Agent: "test-agent", Name: "review"})
+	if err != nil || got.IsError {
+		t.Fatalf("skill_get: err=%v result=%s", err, toolResultText(got))
+	}
+	if !strings.Contains(toolResultText(got), `"scheduled_by":["weekly-review"]`) {
+		t.Errorf("skill_get should report scheduled_by: %s", toolResultText(got))
+	}
 }
 
-func TestSkillUpdate_ScheduleTriggerForMissingSchedule_Rejected(t *testing.T) {
+func TestSkillUpdate_NewScheduleTrigger_Rejected(t *testing.T) {
 	s := lintSkillServer(t, t.TempDir())
 	createSkill(t, s, "review", "Review skills.")
 
@@ -83,8 +91,8 @@ func TestSkillUpdate_ScheduleTriggerForMissingSchedule_Rejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
-	if !res.IsError {
-		t.Fatalf("expected rejection, got: %s", toolResultText(res))
+	if !res.IsError || !strings.Contains(toolResultText(res), "schedule's skill") {
+		t.Fatalf("expected the schedule-trigger refusal, got: %s", toolResultText(res))
 	}
 }
 

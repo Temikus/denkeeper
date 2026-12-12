@@ -10,6 +10,7 @@ import (
 
 	"github.com/Temikus/denkeeper/internal/agent"
 	"github.com/Temikus/denkeeper/internal/config"
+	"github.com/Temikus/denkeeper/internal/configmcp"
 	"github.com/Temikus/denkeeper/internal/llm"
 	"github.com/Temikus/denkeeper/internal/security"
 )
@@ -291,6 +292,7 @@ func (s *Server) handleAgentRename(oldName, newName string) (int, string) {
 	if err := s.deps.Dispatcher.RenameAgent(oldName, newName); err != nil {
 		return http.StatusInternalServerError, "renaming agent: " + err.Error()
 	}
+	s.moveSchedules(oldName, newName)
 	if s.deps.ConfigPath != "" {
 		if err := config.RenameAgentInConfig(s.deps.ConfigPath, oldName, newName); err != nil {
 			s.logger.Warn("failed to persist agent rename", "old", oldName, "new", newName, "error", err)
@@ -298,6 +300,32 @@ func (s *Server) handleAgentRename(oldName, newName string) (int, string) {
 	}
 	s.renameInMemoryAgent(oldName, newName)
 	return 0, ""
+}
+
+// moveSchedules re-registers oldName's schedules under newName. A job captures
+// its agent when it is built, so editing the entry alone would keep firing at
+// the old name, and the engine would stop treating the skills as scheduled.
+// RenameAgentInConfig rewrites the same schedules in the TOML.
+func (s *Server) moveSchedules(oldName, newName string) {
+	e := s.deps.Dispatcher.Agent(newName)
+	if s.deps.Scheduler == nil || e == nil {
+		return
+	}
+	for _, entry := range s.deps.Scheduler.EntriesByAgent(oldName) {
+		cfg, errMsg := configmcp.MergeScheduleUpdate(entry, configmcp.ScheduleUpdateInput{Name: entry.Name, Agent: &newName})
+		if errMsg != "" {
+			s.logger.Error("schedule not moved to renamed agent", "name", entry.Name, "error", errMsg)
+			continue
+		}
+		if err := s.deps.Scheduler.Unregister(entry.Name); err != nil {
+			s.logger.Error("schedule not moved to renamed agent", "name", entry.Name, "error", err)
+			continue
+		}
+		job := configmcp.BuildScheduleJob(cfg, e.HandleMessage, s.logger, s.channelResolver(), configmcp.BuildScheduleJobOpts{Auditor: s.deps.Auditor, Location: e.Location()})
+		if err := s.deps.Scheduler.RegisterAndStart(cfg, job); err != nil {
+			s.logger.Error("schedule lost while moving to renamed agent", "name", entry.Name, "error", err)
+		}
+	}
 }
 
 // convertFallbackConfigs converts config fallback rules to LLM router rules.

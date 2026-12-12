@@ -6144,7 +6144,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Unregisters a schedule from the scheduler and removes it from the TOML config file.",
+                "description": "Unregisters a schedule from the scheduler and removes it from the TOML config file. Answers 200 with warnings instead of 204 when the delete leaves the schedule's skill with no trigger and no other schedule, so it runs on every turn.",
                 "tags": [
                     "schedules"
                 ],
@@ -6159,6 +6159,12 @@
                     }
                 ],
                 "responses": {
+                    "200": {
+                        "description": "Schedule deleted, with warnings",
+                        "schema": {
+                            "$ref": "#/definitions/internal_api.scheduleDeleteResponse"
+                        }
+                    },
                     "204": {
                         "description": "Schedule deleted"
                     },
@@ -7334,7 +7340,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates a skill for the specified agent. Writes the skill file to the agent's persona directory and registers it in memory.",
+                "description": "Creates a skill for the specified agent. Writes the skill file to the agent's persona directory and registers it in memory. A schedule: trigger is refused with 400: a schedule names the skill it runs.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7425,7 +7431,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Returns a single skill's full definition including name, description, version, triggers, body, and owning agent. max_tool_rounds, max_output_tokens and requires_tools are present only when the skill declares them.",
+                "description": "Returns a single skill's full definition including name, description, version, triggers, body, and owning agent. max_tool_rounds, max_output_tokens and requires_tools are present only when the skill declares them; scheduled_by names the schedules that run it, when any do.",
                 "produces": [
                     "application/json"
                 ],
@@ -7474,7 +7480,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates a skill's fields for the specified agent. If the name field differs from the path parameter, the skill is renamed (old file removed, new file created). Returns 409 if the new name conflicts with an existing skill.",
+                "description": "Updates a skill's fields for the specified agent. If the name field differs from the path parameter, the skill is renamed (old file removed, new file created). Returns 409 if the new name conflicts with an existing skill. Any edit removes the schedule: triggers the skill already has (a warning says so), and a newly added one is refused with 400, as is a rename while schedules still run the skill under its old name.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12360,6 +12366,23 @@
                     "type": "string"
                 },
                 "tags": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "internal_api.scheduleDeleteResponse": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "warnings": {
                     "type": "array",
                     "items": {
                         "type": "string"

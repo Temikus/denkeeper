@@ -30,7 +30,8 @@ const indexNoDescTrailer = "Descriptions are left out to keep this list short. s
 
 // BuildIndexSection renders every skill as one line: name, triggers and the
 // first line of its description. schedules maps a skill name to the names of
-// the enabled schedules that fire it.
+// the enabled schedules that fire it, with a key (possibly empty) for every
+// skill any schedule targets, as MatchContext.Schedules.
 //
 // The output depends only on its inputs, never on their order, so it is
 // byte-identical between turns (it sits in the prompt-cache prefix). It never
@@ -58,8 +59,9 @@ func BuildIndexSection(skills []Skill, schedules map[string][]string) string {
 	full := make([]string, len(listed))
 	short := make([]string, len(listed))
 	for i, s := range listed {
-		full[i] = indexLine(s, schedules[s.Name], true)
-		short[i] = indexLine(s, schedules[s.Name], false)
+		ambient := isAmbient(s, schedules)
+		full[i] = indexLine(s, schedules[s.Name], ambient, true)
+		short[i] = indexLine(s, schedules[s.Name], ambient, false)
 	}
 
 	if skipped == 0 {
@@ -161,9 +163,9 @@ func renderIndex(lines []string, trailer string) string {
 
 // indexLine renders "- name (triggers)" plus ": description" for a skill with
 // triggers. An ambient skill's description is already in the prompt every turn.
-func indexLine(s Skill, scheduleNames []string, withDesc bool) string {
-	line := "- " + collapse(s.Name) + " (" + indexTriggers(s, scheduleNames) + ")"
-	if !withDesc || len(s.ParsedTriggers) == 0 {
+func indexLine(s Skill, scheduleNames []string, ambient, withDesc bool) string {
+	line := "- " + collapse(s.Name) + " (" + indexTriggers(s, scheduleNames, ambient) + ")"
+	if !withDesc || ambient {
 		return line
 	}
 	if d := firstLine(s.Description); d != "" {
@@ -172,9 +174,9 @@ func indexLine(s Skill, scheduleNames []string, withDesc bool) string {
 	return line
 }
 
-func indexTriggers(s Skill, scheduleNames []string) string {
+func indexTriggers(s Skill, scheduleNames []string, ambient bool) string {
 	var parts []string
-	if len(s.ParsedTriggers) == 0 {
+	if ambient {
 		parts = append(parts, "always on")
 	}
 	var cmds []string

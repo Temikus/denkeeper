@@ -215,7 +215,7 @@ func (s *Scheduler) Register(cfg Config, job JobFunc) error {
 }
 
 // RegisterAndStart registers a new schedule entry and immediately starts its
-// goroutine if the entry is enabled. Unlike Register, this is safe to call
+// goroutine if the entry is enabled and the scheduler is not paused. Unlike Register, this is safe to call
 // after Start has been invoked — the goroutine is spawned inline rather than
 // waiting for the next Start call.
 func (s *Scheduler) RegisterAndStart(cfg Config, job JobFunc) error {
@@ -264,13 +264,19 @@ func (s *Scheduler) RegisterAndStart(cfg Config, job JobFunc) error {
 	}
 
 	s.entries[cfg.Name] = e
+	// Checked under s.mu: a Pause that lands after this cancels the entry, and
+	// Resume starts an entry registered while paused.
+	paused := s.IsPaused()
 	s.mu.Unlock()
 
-	if cfg.Enabled {
+	switch {
+	case cfg.Enabled && paused:
+		s.logger.Info("schedule registered (paused until resume)", "name", cfg.Name)
+	case cfg.Enabled:
 		s.wg.Add(1)
 		go s.runEntry(e)
 		s.logger.Info("schedule registered and started", "name", cfg.Name)
-	} else {
+	default:
 		s.logger.Info("schedule registered (disabled)", "name", cfg.Name)
 	}
 
@@ -332,15 +338,18 @@ func (s *Scheduler) Pause() {
 // enabled entries after a Pause. Resume is idempotent — calling it while
 // not paused is a no-op.
 func (s *Scheduler) Resume() {
+	// s.mu is held across the flip so a RegisterAndStart lands wholly before
+	// it (Resume starts the entry) or after it (it starts itself), never both.
+	s.mu.Lock()
 	s.pausedMu.Lock()
 	if !s.paused {
 		s.pausedMu.Unlock()
+		s.mu.Unlock()
 		return
 	}
 	s.paused = false
 	s.pausedMu.Unlock()
 
-	s.mu.Lock()
 	active := 0
 	for _, e := range s.entries {
 		entryCtx, entryCancel := context.WithCancel(s.ctx) // #nosec G118

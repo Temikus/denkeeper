@@ -80,11 +80,17 @@ func TestBuildIndexSection_AmbientHasNoDescription(t *testing.T) {
 	}
 }
 
-func TestBuildIndexSection_AmbientWithSchedule(t *testing.T) {
+// A schedule naming a trigger-less skill makes it scheduled, not ambient, and
+// a paused one (a key with no names) leaves it with no active trigger.
+func TestBuildIndexSection_TriggerlessScheduledIsNotAmbient(t *testing.T) {
 	s := []skill.Skill{skilltest.New("tone", "Speak plainly", nil, "")}
 	got := skill.BuildIndexSection(s, map[string][]string{"tone": {"nightly"}})
-	if !strings.HasSuffix(got, "\n- tone (always on; schedule: nightly)") {
-		t.Fatalf("ambient+schedule line wrong:\n%s", got)
+	if !strings.HasSuffix(got, "\n- tone (schedule: nightly): Speak plainly") {
+		t.Fatalf("scheduled line wrong:\n%s", got)
+	}
+	got = skill.BuildIndexSection(s, map[string][]string{"tone": nil})
+	if !strings.HasSuffix(got, "\n- tone (no active trigger): Speak plainly") {
+		t.Fatalf("paused line wrong:\n%s", got)
 	}
 }
 

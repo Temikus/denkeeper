@@ -19,6 +19,8 @@
   let channels = $state([])
   let agents = $state([])
   let loadWarning = $state('')
+  // Set when a delete leaves the schedule's skill running on every turn.
+  let deleteWarning = $state('')
 
   // Client-side agent filter: '' = all agents. The full list is always
   // loaded (chip counts and grouping need it); chips narrow which sections
@@ -186,6 +188,7 @@
   async function saveSchedule() {
     saving = true
     error = ''
+    deleteWarning = ''
     try {
       const tags = formTags.trim() ? formTags.split(',').map(t => t.trim()).filter(Boolean) : []
       const channel = resolvedChannel()
@@ -227,8 +230,10 @@
     if (!confirmDelete) return
     deleting = true
     error = ''
+    deleteWarning = ''
     try {
-      await api.deleteSchedule(confirmDelete)
+      const res = await api.deleteSchedule(confirmDelete)
+      deleteWarning = (res?.warnings || []).join(' ')
       confirmDelete = null
       await loadData()
     } catch (e) {
@@ -255,6 +260,10 @@
 
   {#if loadWarning}
     <p class="load-warning" data-testid="load-warning">{loadWarning}</p>
+  {/if}
+
+  {#if deleteWarning}
+    <p class="load-warning" data-testid="delete-warning" role="status">{deleteWarning}</p>
   {/if}
 
   <!-- Inline Add/Edit Panel -->
