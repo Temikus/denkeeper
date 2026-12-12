@@ -5,15 +5,14 @@ package pricing
 // Sources: Anthropic, OpenAI, Google, and Meta published pricing pages.
 func (r *Registry) loadDefaults() {
 	// --- Anthropic (cached = 10% of input unless noted) ---
-	// Haiku 5.5 charges $0.50/$2.50 for prompts over 100K tokens; the
-	// registry has one rate per model, so long prompts are under-counted.
 	r.RegisterPrefix("claude-fable-5-1", ModelPrice{10.0, 50.0, 0.25})
 	r.RegisterPrefix("claude-fable-5", ModelPrice{10.0, 50.0, 1.0})
 	r.RegisterPrefix("claude-opus-5-5", ModelPrice{4.0, 20.0, 0.20})
 	r.RegisterPrefix("claude-opus-5", ModelPrice{5.0, 25.0, 0.50})
 	r.RegisterPrefix("claude-sonnet-5-5", ModelPrice{2.0, 10.0, 0.10}) // reads at 5% of input
 	r.RegisterPrefix("claude-sonnet-5", ModelPrice{2.0, 10.0, 0.20})
-	r.RegisterPrefix("claude-haiku-5", ModelPrice{0.10, 0.50, 0.01})
+	r.RegisterPrefixTier("claude-haiku-5", ModelPrice{0.10, 0.50, 0.01},
+		PromptTier{Threshold: 100_000, Price: ModelPrice{0.50, 2.50, 0.05}})
 	r.RegisterPrefix("claude-opus-4-8", ModelPrice{5.0, 25.0, 0.50})
 	r.RegisterPrefix("claude-opus-4-7", ModelPrice{5.0, 25.0, 0.50})
 	r.RegisterPrefix("claude-opus-4-6", ModelPrice{5.0, 25.0, 0.50})

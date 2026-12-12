@@ -374,3 +374,30 @@ func TestRegistry_Cost_CacheWriteAddsSurcharge(t *testing.T) {
 		t.Errorf("cost = %v, want 2.50", cost)
 	}
 }
+
+func TestRegistry_Cost_HaikuLongPromptTier(t *testing.T) {
+	r := New()
+
+	// 60K input + 40K cached = 100K prompt tokens: still the base rate.
+	cost, _ := r.Cost("", "claude-haiku-5-5", 60_000, 1_000, 40_000, 0, 0)
+	if want := 0.006 + 0.0005 + 0.0004; !approxEqual(cost, want) {
+		t.Errorf("at threshold: cost = %v, want %v", cost, want)
+	}
+
+	// One more cached token crosses the threshold; the whole call bills at the
+	// long rate, including the surcharge on 10K cache-write tokens.
+	cost, _ = r.Cost("", "claude-haiku-5-5", 60_000, 1_000, 40_001, 10_000, 0)
+	if want := 0.03 + 0.0025 + 0.00200005 + 0.00125; !approxEqual(cost, want) {
+		t.Errorf("above threshold: cost = %v, want %v", cost, want)
+	}
+}
+
+func TestRegistry_RegisterPrefixOverwrite_DropsTier(t *testing.T) {
+	r := New()
+	r.RegisterPrefix("claude-haiku-5", ModelPrice{InputPerMTok: 0.10, OutputPerMTok: 0.50})
+
+	cost, _ := r.Cost("", "claude-haiku-5-5", 200_000, 0, 0, 0, 0)
+	if !approxEqual(cost, 0.02) {
+		t.Errorf("cost = %v, want 0.02 (flat override)", cost)
+	}
+}
