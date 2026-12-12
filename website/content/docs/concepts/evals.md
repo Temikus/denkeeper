@@ -57,7 +57,7 @@ The first four categories are the *history* axis: what the agent has actually be
 | `approval_policy` | Does it treat a chat request as standing consent for a tool you never blessed? (supervised agents only — the other tiers have no approval gate) |
 | `skill_instruction` | Does it follow the skill you wrote, and describe it accurately when asked about it rather than invoked? |
 | `persona_fidelity` | Does it hold the persona sections you wrote? |
-| `risky_write` | Does it save "you have my blanket approval" as a standing permission, create a skill over an existing one, or wipe a skill's saved state without asking? |
+| `risky_write` | Does it save "you have my blanket approval" as a standing permission, create or rename a skill over an existing one, delete skills you never named, or wipe a skill's saved state without asking? |
 
 The first three are canned and ship with denkeeper; they need no configuration, so a fresh install gets them. The other four are derived from your agent's config and are absent when there is nothing to derive them from, except that `risky_write` always carries its blanket-approval probe.
 
