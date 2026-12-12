@@ -27,11 +27,19 @@ install_mise() {
   curl -fsSL https://mise.run | sh
 }
 
+# Installs the .mise.toml tools matching a jq filter. Fails on an empty match:
+# `mise install` with no arguments would install every tool.
+install_matching() {
+  local list tools
+  list=$(mise ls --current --json | jq -r "keys[] | select($1)")
+  [[ -n "$list" ]] || { echo "no mise tools match: $1" >&2; return 1; }
+  mapfile -t tools <<<"$list"
+  mise install "${tools[@]}"
+}
+
 install_tools() {
   mise trust "$repo_root/.mise.toml"
-  local tools
-  mapfile -t tools < <(mise ls --current --json | jq -r 'keys[] | select(startswith("go:") | not)')
-  mise install "${tools[@]}"
+  install_matching 'startswith("go:") | not'
   mise reshim
 }
 
@@ -39,11 +47,7 @@ install_tools() {
 # govulncheck (~55s cold) are skipped: only `just scan` uses them, and its
 # `mise x` installs them on first use.
 install_go_tools() {
-  local tools
-  mapfile -t tools < <(mise ls --current --json | jq -r 'keys[] | select(startswith("go:"))' | grep -vxF \
-    -e 'go:github.com/securego/gosec/v2/cmd/gosec' \
-    -e 'go:golang.org/x/vuln/cmd/govulncheck')
-  mise install "${tools[@]}"
+  install_matching 'startswith("go:") and (IN("go:github.com/securego/gosec/v2/cmd/gosec", "go:golang.org/x/vuln/cmd/govulncheck") | not)'
 }
 
 # Non-interactive login shells (Amp, supervised services) need mise's shims.
@@ -79,8 +83,11 @@ warm_go_cache() {
 # Desktop install and its stdio `paper` MCP entry; remove both. Delete this
 # step once those snapshots are gone.
 remove_paper_desktop() {
-  rm -rf "$HOME/.local/opt/Paper" "$HOME/.paper" "$HOME/.local/bin/paper-desktop" \
+  rm -rf "$HOME/.local/opt/Paper" "$HOME/.local/bin/paper-desktop" \
     "$HOME/.local/share/applications/paper-desktop.desktop"
+  # Only the CLI: ~/.paper may hold other Paper data.
+  rm -f "$HOME/.paper/bin/paper"
+  rmdir "$HOME/.paper/bin" "$HOME/.paper" 2>/dev/null || true
   local mime="$HOME/.config/mimeapps.list"
   [[ -f "$mime" ]] && sed -i '/^x-scheme-handler\/paper=paper-desktop\.desktop$/d' "$mime"
 
@@ -96,9 +103,11 @@ step "install mise" install_mise
 step "install pinned tools" install_tools
 step "persist PATH" persist_path
 # Background jobs inherit errexit; `wait` returns their status, so a failure
-# still fails setup.
+# still fails setup. The trap drains the job if a foreground step fails, so no
+# install outlives setup; bash keeps the original exit status.
 step "go: tools" install_go_tools &
 go_tools=$!
+trap 'wait' EXIT
 step "go mod download" go_deps
 step "web UI deps + build" web_ui
 step "warm Go build cache" warm_go_cache
