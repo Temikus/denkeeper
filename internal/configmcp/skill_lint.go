@@ -45,6 +45,12 @@ func LintSkillWrite(sched ScheduleLookup, agent string, prior *skill.Skill, payl
 		return nil, fmt.Errorf("skills no longer carry schedule: triggers (%s): a schedule names the skill it runs, so set the schedule's skill instead", strings.Join(raw, ", "))
 	}
 
+	if prior != nil && prior.Name != next.Name {
+		if names := SchedulesForSkill(sched, agent, prior.Name); len(names) > 0 {
+			return nil, fmt.Errorf("schedules still run %q (%s): point them at %q with schedule_update first, or the renamed skill would lose its schedules", prior.Name, strings.Join(names, ", "), next.Name)
+		}
+	}
+
 	scheduled := len(SchedulesForSkill(sched, agent, next.Name)) > 0
 	var warnings []string
 	if prior != nil && next.Body != prior.Body && next.Version == prior.Version {

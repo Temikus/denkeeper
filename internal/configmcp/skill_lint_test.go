@@ -333,3 +333,29 @@ func TestScheduleDelete_SkillWithCommandTrigger_NoWarning(t *testing.T) {
 		t.Error("a command-triggered skill is not ambient")
 	}
 }
+
+// Renaming a skill that schedules still run would leave them firing at the old
+// name and turn the renamed trigger-less skill ambient.
+func TestSkillUpdate_RenameScheduledSkill_Rejected(t *testing.T) {
+	existing := skilltest.NewVersioned("review", "", "1.0.0", nil, "Review skills.")
+	session, deps := newLintServer(t, &existing)
+	registerSchedule(t, deps.Sched, "weekly-review", "test-agent", false)
+
+	text, isErr := callTool(t, session, "skill_update", map[string]any{"name": "review", "new_name": "weekly"})
+	if !isErr || !strings.Contains(text, "weekly-review") {
+		t.Fatalf("expected a refusal naming the schedule, got: %s", text)
+	}
+	if _, err := os.Stat(filepath.Join(deps.AgentSkillsDir, "weekly.md")); !os.IsNotExist(err) {
+		t.Errorf("refused rename wrote the new file (stat err = %v)", err)
+	}
+}
+
+func TestSkillUpdate_RenameUnscheduledSkill_Allowed(t *testing.T) {
+	existing := skilltest.NewVersioned("review", "", "1.0.0", []string{"command:review"}, "Review skills.")
+	session, deps := newLintServer(t, &existing)
+	registerSchedule(t, deps.Sched, "weekly-review", "other-agent", true)
+
+	if text, isErr := callTool(t, session, "skill_update", map[string]any{"name": "review", "new_name": "weekly"}); isErr {
+		t.Fatalf("unexpected refusal: %s", text)
+	}
+}

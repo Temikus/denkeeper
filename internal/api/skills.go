@@ -235,7 +235,7 @@ type skillUpdateInput struct {
 
 // handleUpdateSkill godoc
 // @Summary Update or rename a skill
-// @Description Updates a skill's fields for the specified agent. If the name field differs from the path parameter, the skill is renamed (old file removed, new file created). Returns 409 if the new name conflicts with an existing skill. Any edit removes the schedule: triggers the skill already has (a warning says so), and a newly added one is refused with 400.
+// @Description Updates a skill's fields for the specified agent. If the name field differs from the path parameter, the skill is renamed (old file removed, new file created). Returns 409 if the new name conflicts with an existing skill. Any edit removes the schedule: triggers the skill already has (a warning says so), and a newly added one is refused with 400, as is a rename while schedules still run the skill under its old name.
 // @Tags skills
 // @Accept json
 // @Produce json
