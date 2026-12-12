@@ -11,7 +11,8 @@ type TriggerType int
 const (
 	// TriggerCommand activates on a user command like "/briefing" or "!briefing".
 	TriggerCommand TriggerType = iota
-	// TriggerSchedule activates when the scheduler fires for the matching skill.
+	// TriggerSchedule is legacy: a schedule names its skill, so skill writes
+	// refuse it and drop it on edit. It still keeps an unedited skill non-ambient.
 	TriggerSchedule
 )
 
@@ -20,9 +21,6 @@ type Trigger struct {
 	Type    TriggerType
 	Raw     string // original string, e.g. "command:briefing"
 	Command string // lowercase command name, for TriggerCommand only
-	// Schedule is the text after "schedule:", trimmed. The scheduler ignores
-	// it; skill writes require it to name an existing schedule when non-empty.
-	Schedule string
 }
 
 // ParseTrigger parses a raw trigger string like "command:briefing" into a Trigger.
@@ -52,11 +50,7 @@ func ParseTrigger(raw string) (Trigger, error) {
 			Command: strings.ToLower(name),
 		}, nil
 	case "schedule":
-		return Trigger{
-			Type:     TriggerSchedule,
-			Raw:      raw,
-			Schedule: strings.TrimSpace(value),
-		}, nil
+		return Trigger{Type: TriggerSchedule, Raw: raw}, nil
 	default:
 		return Trigger{}, fmt.Errorf("trigger %q: unknown type %q (expected command or schedule)", raw, prefix)
 	}

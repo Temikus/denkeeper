@@ -116,7 +116,7 @@ cosign verify \
 - **Cost tracking** — per-session budgets with automatic cutoff
 - **Conversation memory** — SQLite-backed, persistent across restarts
 - **Scheduler** — cron expressions, named intervals, and `@daily`/`@hourly` shorthand; per-schedule agent targeting and session modes
-- **Skills** — flat markdown files with TOML frontmatter; trigger-based filtering (`command:`/`schedule:`), per-agent skill merging, per-skill `max_tool_rounds` caps on the tool-call loop, and per-skill `max_output_tokens` caps on each completion
+- **Skills** — flat markdown files with TOML frontmatter; trigger-based filtering (`command:` triggers, and schedules that name their skill), per-agent skill merging, per-skill `max_tool_rounds` caps on the tool-call loop, and per-skill `max_output_tokens` caps on each completion
 - **MCP tools** — spawn MCP servers via stdio (subprocess) or SSE/Streamable HTTP (remote), discover tools, and execute tool calls in an agentic loop; auto-restart on crash with configurable backoff; OAuth 2.1 authorization for remote MCP servers; within-turn memoization of identical calls to read-only tools (built-ins always eligible; external servers opt in via `idempotent`, `idempotent_tools`, or `trust_annotations`)
 - **Web tools** — built-in `web_search` (DuckDuckGo or Tavily) and `web_fetch` (HTML→Markdown conversion with configurable per-call page size, size/timeout caps, robots.txt/agents.txt respect, and optional Jina Reader fallback for JS-heavy pages)
 - **MCP security** — SSRF protection (blocks localhost, link-local, and cloud metadata endpoints), HTTP header injection prevention, redirect target validation, env var denylist for secrets, and URL/arg redaction in API responses
@@ -275,7 +275,7 @@ Skills are markdown files that teach the agent how to handle specific tasks. The
 name = "daily-briefing"
 description = "Compile and deliver a daily briefing"
 version = "1.0.0"
-triggers = ["schedule:daily-briefing", "command:briefing"]
+triggers = ["command:briefing"]
 +++
 
 # Daily Briefing
@@ -286,7 +286,7 @@ When triggered, compile a briefing with:
 3. Any pending reminders
 ```
 
-Place skill files in `~/.denkeeper/skills/` (configurable via `[agent] skills_dir`). Subdirectories with a `SKILL.md` file are also supported. Skills with `triggers` are only injected when matched; skills without triggers are always included. Each turn's prompt also lists every skill's name and triggers, plus the first line of its description for skills that are not always on, so the agent knows about skills a message did not trigger. The list is capped at 8,000 bytes: past that, descriptions and then entries that do not fit are left out and the agent is pointed to `skill_list`. Set `[skills] index = false` to turn it off. A `schedule:<name>` trigger added at runtime must name an existing `[[schedules]]` entry; triggers a skill already carries are exempt.
+Place skill files in `~/.denkeeper/skills/` (configurable via `[agent] skills_dir`). Subdirectories with a `SKILL.md` file are also supported. Skills with `triggers` are only injected when matched; skills without triggers are always included, unless a schedule names them, in which case they run only when it fires. Each turn's prompt also lists every skill's name and triggers, plus the first line of its description for skills that are not always on, so the agent knows about skills a message did not trigger. The list is capped at 8,000 bytes: past that, descriptions and then entries that do not fit are left out and the agent is pointed to `skill_list`. Set `[skills] index = false` to turn it off. Skills do not name their schedules: a `[[schedules]]` entry's `skill` field does, a skill write refuses a `schedule:` trigger, and any edit removes one an older skill still has.
 
 Agent-specific skills in `<persona_dir>/skills/` override global skills of the same name.
 

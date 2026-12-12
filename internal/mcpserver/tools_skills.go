@@ -29,7 +29,7 @@ type skillCreateInput struct {
 	Name            string   `json:"name" jsonschema:"Skill name"`
 	Description     string   `json:"description,omitempty" jsonschema:"Skill description"`
 	Version         string   `json:"version,omitempty" jsonschema:"Skill version (e.g. 1.0.0)"`
-	Triggers        []string `json:"triggers,omitempty" jsonschema:"Trigger strings, e.g. command:name or schedule:schedule-name; a schedule: trigger must name an existing schedule"`
+	Triggers        []string `json:"triggers,omitempty" jsonschema:"Trigger strings, e.g. command:name. To run the skill on a schedule, set the schedule's skill: skills do not carry schedule: triggers"`
 	Body            string   `json:"body" jsonschema:"Skill content/instructions"`
 	MaxToolRounds   int      `json:"max_tool_rounds,omitempty" jsonschema:"Optional cap on tool-call ROUNDS (not calls) for turns this skill drives; 0 = no cap. Only lowers the agent's budget, never raises it."`
 	MaxOutputTokens int      `json:"max_output_tokens,omitempty" jsonschema:"Optional cap on output tokens per completion for turns this skill drives; 0 = no skill cap. Lowers a cap set on the agent or in [llm]; sent as is when neither sets one."`
@@ -42,7 +42,7 @@ type skillUpdateInput struct {
 	NewName         *string  `json:"new_name,omitempty" jsonschema:"New skill name (rename)"`
 	Description     *string  `json:"description,omitempty" jsonschema:"New description"`
 	Version         *string  `json:"version,omitempty" jsonschema:"New version (e.g. 1.0.0)"`
-	Triggers        []string `json:"triggers,omitempty" jsonschema:"New triggers; a newly added schedule: trigger must name an existing schedule"`
+	Triggers        []string `json:"triggers,omitempty" jsonschema:"New triggers. schedule: triggers are refused, and any edit removes the ones a skill already has: a schedule names the skill it runs"`
 	Body            *string  `json:"body,omitempty" jsonschema:"New content"`
 	MaxToolRounds   *int     `json:"max_tool_rounds,omitempty" jsonschema:"New cap on tool-call ROUNDS (not calls); 0 removes the cap. Omit to keep current."`
 	MaxOutputTokens *int     `json:"max_output_tokens,omitempty" jsonschema:"New cap on output tokens per completion; 0 removes the cap. Omit to keep current. Lowers a cap set on the agent or in [llm]; sent as is when neither sets one."`
@@ -94,13 +94,13 @@ func (s *Server) skillWriter(agentName string, e *agent.Engine) *skilleffect.Bin
 func (s *Server) registerSkillTools() {
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "skill_list",
-		Description: "List all skills for an agent. Returns name, description, and triggers. " +
+		Description: "List all skills for an agent. Returns name, description, triggers, and scheduled_by (the schedules that run the skill). " +
 			"Requires 'skills:read' scope.",
 	}, s.handleSkillList)
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
 		Name: "skill_get",
-		Description: "Get full details of a skill including its body content. " +
+		Description: "Get full details of a skill including its body content and scheduled_by (the schedules that run it). " +
 			"Requires 'skills:read' scope.",
 	}, s.handleSkillGet)
 
@@ -147,12 +147,14 @@ func (s *Server) handleSkillList(ctx context.Context, _ *mcp.CallToolRequest, in
 		Name        string   `json:"name"`
 		Description string   `json:"description"`
 		Triggers    []string `json:"triggers,omitempty"`
+		ScheduledBy []string `json:"scheduled_by,omitempty"`
 	}
 
 	skills := e.Skills()
 	result := make([]skillSummary, len(skills))
 	for i, sk := range skills {
-		result[i] = skillSummary{Name: sk.Name, Description: sk.Description, Triggers: sk.Triggers}
+		result[i] = skillSummary{Name: sk.Name, Description: sk.Description, Triggers: sk.Triggers,
+			ScheduledBy: configmcp.SchedulesForSkill(s.scheduleLookup(), input.Agent, sk.Name)}
 	}
 
 	r, err := toolJSON(result)
@@ -174,7 +176,10 @@ func (s *Server) handleSkillGet(ctx context.Context, _ *mcp.CallToolRequest, inp
 		return toolError(fmt.Sprintf("skill %q not found on agent %q", input.Name, input.Agent)), nil, nil
 	}
 
-	r, err := toolJSON(sk)
+	r, err := toolJSON(struct {
+		skill.Skill
+		ScheduledBy []string `json:"scheduled_by,omitempty"`
+	}{sk, configmcp.SchedulesForSkill(s.scheduleLookup(), input.Agent, sk.Name)})
 	return r, nil, err
 }
 
@@ -209,7 +214,7 @@ func (s *Server) handleSkillCreate(ctx context.Context, _ *mcp.CallToolRequest, 
 	}
 
 	payload := configmcp.BuildSkillPayload(input.Name, input.Description, input.Version, input.Triggers, input.Body, input.MaxToolRounds, input.MaxOutputTokens, input.RequiresTools)
-	warnings, err := configmcp.LintSkillWrite(s.deps.Scheduler, nil, payload)
+	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), input.Agent, nil, payload)
 	if err != nil {
 		return toolError(err.Error()), nil, nil
 	}
@@ -284,7 +289,7 @@ func (s *Server) buildSkillUpdate(newName string, existing skill.Skill, input sk
 	if err != nil {
 		return "", nil, fmt.Errorf("building skill: %w", err)
 	}
-	warnings, err := configmcp.LintSkillWrite(s.deps.Scheduler, &existing, payload)
+	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), input.Agent, &existing, payload)
 	if err != nil {
 		return "", nil, err
 	}
@@ -450,4 +455,12 @@ func (s *Server) emitSkillRevertAudit(ctx context.Context, agentName string, rev
 		Status:   status,
 		Source:   "mcp",
 	})
+}
+
+// scheduleLookup keeps a nil scheduler a nil interface.
+func (s *Server) scheduleLookup() configmcp.ScheduleLookup {
+	if s.deps.Scheduler == nil {
+		return nil
+	}
+	return s.deps.Scheduler
 }

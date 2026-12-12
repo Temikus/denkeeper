@@ -41,7 +41,7 @@ func (s *Server) skillWriter(agentName string, e *agent.Engine) *skilleffect.Bin
 
 // handleGetSkill godoc
 // @Summary Get a skill by name
-// @Description Returns a single skill's full definition including name, description, version, triggers, body, and owning agent. max_tool_rounds, max_output_tokens and requires_tools are present only when the skill declares them.
+// @Description Returns a single skill's full definition including name, description, version, triggers, body, and owning agent. max_tool_rounds, max_output_tokens and requires_tools are present only when the skill declares them; scheduled_by names the schedules that run it, when any do.
 // @Tags skills
 // @Produce json
 // @Security BearerAuth
@@ -88,6 +88,9 @@ func (s *Server) handleGetSkill(w http.ResponseWriter, r *http.Request) {
 	if len(sk.Requires.Tools) > 0 {
 		resp["requires_tools"] = sk.Requires.Tools
 	}
+	if names := s.schedulesForSkill(agentName, sk.Name); len(names) > 0 {
+		resp["scheduled_by"] = names
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -124,7 +127,7 @@ type skillWriteResponse struct {
 
 // handleCreateSkill godoc
 // @Summary Create a new skill
-// @Description Creates a skill for the specified agent. Writes the skill file to the agent's persona directory and registers it in memory.
+// @Description Creates a skill for the specified agent. Writes the skill file to the agent's persona directory and registers it in memory. A schedule: trigger is refused with 400: a schedule names the skill it runs.
 // @Tags skills
 // @Accept json
 // @Produce json
@@ -193,7 +196,7 @@ func (s *Server) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	payload := configmcp.BuildSkillPayload(input.Name, input.Description, version, input.Triggers, input.Body, input.MaxToolRounds, input.MaxOutputTokens, input.RequiresTools)
-	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), nil, payload)
+	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), agentName, nil, payload)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -232,7 +235,7 @@ type skillUpdateInput struct {
 
 // handleUpdateSkill godoc
 // @Summary Update or rename a skill
-// @Description Updates a skill's fields for the specified agent. If the name field differs from the path parameter, the skill is renamed (old file removed, new file created). Returns 409 if the new name conflicts with an existing skill.
+// @Description Updates a skill's fields for the specified agent. If the name field differs from the path parameter, the skill is renamed (old file removed, new file created). Returns 409 if the new name conflicts with an existing skill. Any edit removes the schedule: triggers the skill already has (a warning says so), and a newly added one is refused with 400.
 // @Tags skills
 // @Accept json
 // @Produce json
@@ -295,7 +298,7 @@ func (s *Server) handleUpdateSkill(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	payload, warnings, status, err := s.buildSkillUpdate(newName, existing, input)
+	payload, warnings, status, err := s.buildSkillUpdate(agentName, newName, existing, input)
 	if err != nil {
 		writeJSON(w, status, map[string]string{"error": err.Error()})
 		return
@@ -322,12 +325,12 @@ func (s *Server) handleUpdateSkill(w http.ResponseWriter, r *http.Request) {
 // buildSkillUpdate renders and lints an edit. The unknown-key refusal is a
 // 422 (the request is fine, this file cannot take it); any other render
 // failure is a 500; a lint refusal is a 400.
-func (s *Server) buildSkillUpdate(newName string, existing skill.Skill, input skillUpdateInput) (string, []string, int, error) {
+func (s *Server) buildSkillUpdate(agentName, newName string, existing skill.Skill, input skillUpdateInput) (string, []string, int, error) {
 	payload, err := configmcp.MergeSkillFields(newName, existing, input.Description, input.Version, input.Triggers, input.Body, input.MaxToolRounds, input.MaxOutputTokens, input.RequiresTools)
 	if err != nil {
 		return "", nil, skillRenderStatus(err), fmt.Errorf("building skill: %w", err)
 	}
-	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), &existing, payload)
+	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), agentName, &existing, payload)
 	if err != nil {
 		return "", nil, http.StatusBadRequest, err
 	}

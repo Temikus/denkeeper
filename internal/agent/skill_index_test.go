@@ -196,3 +196,34 @@ func TestSkillIndex_DryRunPolicySameText(t *testing.T) {
 		t.Fatalf("dry-run index differs:\n%q\n---\n%q", live, dry)
 	}
 }
+
+// A schedule naming a trigger-less skill, even a paused one, keeps it out of
+// ordinary turns; another agent's schedule does not.
+func TestSkillMatch_TriggerlessSkillWithScheduleIsNotAmbient(t *testing.T) {
+	const body = "REVIEW-BODY-MARKER"
+	review := skilltest.New("review", "Weekly review", nil, body)
+	cases := []struct {
+		name, agent string
+		enabled     bool
+		wantAmbient bool
+	}{
+		{"enabled schedule", "default", true, false},
+		{"paused schedule", "default", false, false},
+		{"other agent's schedule", "someone-else", true, true},
+	}
+	for _, tc := range cases {
+		sched := scheduler.New(testLogger(), nil)
+		registerSchedule(t, sched, "weekly", "review", tc.agent, tc.enabled)
+		e := newSatisfactionEngine(t, nil, []skill.Skill{review}, nil)
+		e.SetScheduler(sched)
+
+		if got := strings.Contains(promptFor(e, "hi"), body); got != tc.wantAmbient {
+			t.Errorf("%s: body on an ordinary turn = %v, want %v", tc.name, got, tc.wantAmbient)
+		}
+		msg := satisfactionMessage("index", "")
+		msg.SkillName = "review"
+		if !strings.Contains(e.buildSystemPrompt(nil, msg, nil).prompt, body) {
+			t.Errorf("%s: body missing on the scheduled turn", tc.name)
+		}
+	}
+}

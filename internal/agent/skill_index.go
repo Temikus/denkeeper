@@ -18,17 +18,23 @@ func (e *Engine) SkillIndexEnabled() bool {
 }
 
 // skillSchedules maps each skill to the sorted names of this agent's enabled
-// schedules that fire it. Nil without a scheduler.
+// schedules that fire it. A skill only disabled schedules target still gets a
+// key, so pausing its schedule does not make a trigger-less skill ambient.
+// Nil without a scheduler.
 func (e *Engine) skillSchedules() map[string][]string {
 	if e.sched == nil {
 		return nil
 	}
 	out := map[string][]string{}
 	for _, entry := range e.sched.Entries() {
-		if !entry.Enabled || entry.Skill == "" || entry.Agent != e.name {
+		if entry.Skill == "" || entry.Agent != e.name {
 			continue
 		}
-		out[entry.Skill] = append(out[entry.Skill], entry.Name)
+		names := out[entry.Skill]
+		if entry.Enabled {
+			names = append(names, entry.Name)
+		}
+		out[entry.Skill] = names
 	}
 	for _, names := range out {
 		slices.Sort(names)

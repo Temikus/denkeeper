@@ -80,8 +80,8 @@ The fields are the same. Keys Denkeeper does not read are kept when the skill is
 ## Trigger types
 
 - **`command:name`** — activates when the user's message starts with `/name` or `!name` (case-insensitive), on any adapter or channel — Telegram, Discord, the web dashboard, or the REST chat API
-- **`schedule:<name>`** — marks the skill as scheduler-driven. Timing comes from a `[[schedules]]` entry whose `skill` field names this skill; without one, the skill never fires. Skill writes (REST, MCP, or the agent itself) reject a newly added `<name>` that isn't an existing schedule; triggers the skill already carries, and a bare `schedule:`, are accepted
-- **No triggers** — *ambient*: always included in the system prompt, and matched on every turn
+- **A schedule** — a `[[schedules]]` entry whose `skill` field names this skill runs it. The skill does not name the schedule: skill writes (REST, MCP, or the agent itself) refuse a `schedule:` trigger, and any edit removes one an older skill still has. `scheduled_by` lists the schedules that run a skill
+- **No triggers** — *ambient*: always included in the system prompt, and matched on every turn, unless a schedule (enabled or paused) names the skill
 
 The distinction between ambient and scheduled matters for `max_tool_rounds` and `max_output_tokens`: each cap applies only when a single skill explicitly drives the turn (a command match, or a schedule naming it). An ambient skill matches every message, so capping on it would throttle unrelated conversation — it is deliberately exempt.
 

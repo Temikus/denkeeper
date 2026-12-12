@@ -49,47 +49,79 @@ func newLintServer(t *testing.T, existing *skill.Skill) (*mcp.ClientSession, *co
 	})
 }
 
-func registerSchedule(t *testing.T, sched *scheduler.Scheduler, name string) {
+func registerSchedule(t *testing.T, sched *scheduler.Scheduler, name, agentName string, enabled bool) {
 	t.Helper()
 	err := sched.Register(scheduler.Config{
 		Name:     name,
 		Type:     string(scheduler.ScheduleTypeAgent),
-		Agent:    "test-agent",
+		Agent:    agentName,
 		Schedule: "@weekly",
 		Skill:    "review",
+		Enabled:  enabled,
 	}, func(scheduler.Entry) {})
 	if err != nil {
 		t.Fatalf("registering schedule: %v", err)
 	}
 }
 
-func TestSkillCreate_ScheduleTriggerForMissingSchedule_Rejected(t *testing.T) {
-	session, deps := newLintServer(t, nil)
+func TestSkillCreate_ScheduleTrigger_Rejected(t *testing.T) {
+	for _, trig := range []string{"schedule:weekly-review", "schedule:"} {
+		session, deps := newLintServer(t, nil)
+		registerSchedule(t, deps.Sched, "weekly-review", "test-agent", true)
 
-	text, isErr := callTool(t, session, "skill_create", map[string]any{
-		"name":     "review",
-		"body":     "Review skills.",
-		"triggers": []string{"schedule:weekly-review-sun-9am"},
-	})
-	if !isErr {
-		t.Fatalf("expected rejection, got: %s", text)
-	}
-	if !strings.Contains(text, "weekly-review-sun-9am") {
-		t.Errorf("error should name the missing schedule: %s", text)
-	}
-	if _, err := os.Stat(filepath.Join(deps.AgentSkillsDir, "review.md")); !os.IsNotExist(err) {
-		t.Errorf("rejected skill was written to disk (stat err = %v)", err)
+		text, isErr := callTool(t, session, "skill_create", map[string]any{
+			"name":     "review",
+			"body":     "Review skills.",
+			"triggers": []string{trig},
+		})
+		if !isErr {
+			t.Fatalf("trigger %q: expected rejection, got: %s", trig, text)
+		}
+		if !strings.Contains(text, "schedule's skill") {
+			t.Errorf("trigger %q: error should point at the schedule: %s", trig, text)
+		}
+		if _, err := os.Stat(filepath.Join(deps.AgentSkillsDir, "review.md")); !os.IsNotExist(err) {
+			t.Errorf("trigger %q: rejected skill was written to disk (stat err = %v)", trig, err)
+		}
 	}
 }
 
-func TestSkillCreate_ScheduleTriggerForExistingSchedule_Accepted(t *testing.T) {
+// The schedule table, not frontmatter, says a skill is scheduled. A paused
+// schedule still counts; another agent's schedule does not.
+func TestSkillCreate_RoundCapWarningFollowsScheduleTable(t *testing.T) {
+	cases := []struct {
+		name, agent string
+		enabled     bool
+		wantWarning bool
+	}{
+		{"enabled schedule", "test-agent", true, true},
+		{"paused schedule", "test-agent", false, true},
+		{"other agent's schedule", "other-agent", true, false},
+	}
+	for _, tc := range cases {
+		session, deps := newLintServer(t, nil)
+		registerSchedule(t, deps.Sched, "weekly-review", tc.agent, tc.enabled)
+
+		text, isErr := callTool(t, session, "skill_create", map[string]any{
+			"name": "review",
+			"body": "Review skills.",
+		})
+		if isErr {
+			t.Fatalf("%s: a missing cap is a warning, not an error: %s", tc.name, text)
+		}
+		if got := strings.Contains(text, "max_tool_rounds"); got != tc.wantWarning {
+			t.Errorf("%s: max_tool_rounds warning = %v, want %v: %s", tc.name, got, tc.wantWarning, text)
+		}
+	}
+}
+
+func TestSkillCreate_ScheduledWithRoundCap_NoWarning(t *testing.T) {
 	session, deps := newLintServer(t, nil)
-	registerSchedule(t, deps.Sched, "weekly-review")
+	registerSchedule(t, deps.Sched, "weekly-review", "test-agent", true)
 
 	text, isErr := callTool(t, session, "skill_create", map[string]any{
 		"name":            "review",
 		"body":            "Review skills.",
-		"triggers":        []string{"schedule:weekly-review"},
 		"max_tool_rounds": 10,
 	})
 	if isErr {
@@ -100,42 +132,78 @@ func TestSkillCreate_ScheduleTriggerForExistingSchedule_Accepted(t *testing.T) {
 	}
 }
 
-// A bare marker names nothing, so there is nothing to drift.
-func TestSkillCreate_BareScheduleMarker_Accepted(t *testing.T) {
-	session, _ := newLintServer(t, nil)
+// Any edit retires the schedule: triggers a skill already carries, keeping
+// its other triggers, and says so.
+func TestSkillUpdate_CarriedOverScheduleTrigger_Removed(t *testing.T) {
+	existing := skilltest.NewVersioned("review", "", "1.0.0", []string{"schedule:weekly-review", "command:review"}, "Review skills.")
+	session, deps := newLintServer(t, &existing)
+	registerSchedule(t, deps.Sched, "weekly-review", "test-agent", true)
 
-	text, isErr := callTool(t, session, "skill_create", map[string]any{
+	text, isErr := callTool(t, session, "skill_update", map[string]any{
 		"name":            "review",
-		"body":            "Review skills.",
-		"triggers":        []string{"schedule:"},
+		"body":            "Review skills carefully.",
+		"version":         "1.1.0",
 		"max_tool_rounds": 10,
+	})
+	if isErr {
+		t.Fatalf("carried-over trigger should not block the edit: %s", text)
+	}
+	if !strings.Contains(text, `removed "schedule:weekly-review"`) || strings.Contains(text, "every turn") {
+		t.Errorf("expected a removal warning and no every-turn warning: %s", text)
+	}
+	data, err := os.ReadFile(filepath.Join(deps.AgentSkillsDir, "review.md"))
+	if err != nil {
+		t.Fatalf("reading skill file: %v", err)
+	}
+	written, err := skill.ParseFile("review.md", data)
+	if err != nil {
+		t.Fatalf("parsing written skill: %v", err)
+	}
+	if len(written.Triggers) != 1 || written.Triggers[0] != "command:review" {
+		t.Errorf("triggers on disk = %q, want [command:review]", written.Triggers)
+	}
+}
+
+// An agent that reads a skill and sends its triggers back unchanged is
+// retiring them, not adding them.
+func TestSkillUpdate_ResentScheduleTrigger_Removed(t *testing.T) {
+	existing := skilltest.NewVersioned("review", "", "1.0.0", []string{"schedule:weekly-review"}, "Review skills.")
+	session, deps := newLintServer(t, &existing)
+	registerSchedule(t, deps.Sched, "weekly-review", "test-agent", true)
+
+	text, isErr := callTool(t, session, "skill_update", map[string]any{
+		"name":     "review",
+		"triggers": []string{"schedule:weekly-review", "command:review"},
+	})
+	if isErr {
+		t.Fatalf("resent trigger should not block the edit: %s", text)
+	}
+	if !strings.Contains(text, "removed") {
+		t.Errorf("expected a removal warning: %s", text)
+	}
+}
+
+func TestSkillUpdate_UnscheduledSkillLosingOnlyTrigger_WarnsEveryTurn(t *testing.T) {
+	existing := skilltest.NewVersioned("review", "", "1.0.0", []string{"schedule:weekly-review"}, "Review skills.")
+	session, _ := newLintServer(t, &existing)
+
+	text, isErr := callTool(t, session, "skill_update", map[string]any{
+		"name":    "review",
+		"body":    "Review skills carefully.",
+		"version": "1.1.0",
 	})
 	if isErr {
 		t.Fatalf("unexpected error: %s", text)
 	}
-}
-
-func TestSkillCreate_ScheduledWithoutRoundCap_Warns(t *testing.T) {
-	session, deps := newLintServer(t, nil)
-	registerSchedule(t, deps.Sched, "weekly-review")
-
-	text, isErr := callTool(t, session, "skill_create", map[string]any{
-		"name":     "review",
-		"body":     "Review skills.",
-		"triggers": []string{"schedule:weekly-review"},
-	})
-	if isErr {
-		t.Fatalf("a missing cap is a warning, not an error: %s", text)
-	}
-	if !strings.Contains(text, "max_tool_rounds") {
-		t.Errorf("expected max_tool_rounds warning in result: %s", text)
+	if !strings.Contains(text, "every turn") {
+		t.Errorf("expected an every-turn warning: %s", text)
 	}
 }
 
-func TestSkillUpdate_NewScheduleTriggerForMissingSchedule_Rejected(t *testing.T) {
+func TestSkillUpdate_NewScheduleTrigger_Rejected(t *testing.T) {
 	existing := skilltest.NewVersioned("review", "", "1.0.0", []string{"schedule:weekly-review"}, "Review skills.")
 	session, deps := newLintServer(t, &existing)
-	registerSchedule(t, deps.Sched, "weekly-review")
+	registerSchedule(t, deps.Sched, "weekly-review", "test-agent", true)
 
 	text, isErr := callTool(t, session, "skill_update", map[string]any{
 		"name":     "review",
@@ -146,19 +214,22 @@ func TestSkillUpdate_NewScheduleTriggerForMissingSchedule_Rejected(t *testing.T)
 	}
 }
 
-// Triggers already on disk were written before the check existed; an edit that
-// keeps them must not be blocked by them.
-func TestSkillUpdate_CarriedOverScheduleTrigger_NotRejected(t *testing.T) {
-	existing := skilltest.NewVersioned("review", "", "1.0.0", []string{"schedule:daily:08:00"}, "Review skills.")
-	session, _ := newLintServer(t, &existing)
+func TestSkillGet_ReportsScheduledBy(t *testing.T) {
+	existing := skilltest.NewVersioned("review", "", "1.0.0", nil, "Review skills.")
+	session, deps := newLintServer(t, &existing)
+	registerSchedule(t, deps.Sched, "weekly-review", "test-agent", true)
+	registerSchedule(t, deps.Sched, "paused-review", "test-agent", false)
+	registerSchedule(t, deps.Sched, "their-review", "other-agent", true)
 
-	text, isErr := callTool(t, session, "skill_update", map[string]any{
-		"name":    "review",
-		"body":    "Review skills carefully.",
-		"version": "1.1.0",
-	})
+	text, isErr := callTool(t, session, "skill_get", map[string]any{"name": "review"})
 	if isErr {
-		t.Fatalf("carried-over trigger should not block the edit: %s", text)
+		t.Fatalf("unexpected error: %s", text)
+	}
+	if !strings.Contains(text, `"scheduled_by": [
+    "paused-review",
+    "weekly-review"
+  ]`) {
+		t.Errorf("scheduled_by should list this agent's schedules, sorted: %s", text)
 	}
 }
 
@@ -195,25 +266,6 @@ func TestSkillUpdate_BodyAndVersionChanged_NoWarning(t *testing.T) {
 	}
 }
 
-// With no scheduler no schedule can exist, so a new named trigger is dangling.
-func TestLintSkillWrite_NilScheduler_RejectsNamedTrigger(t *testing.T) {
-	payload := configmcp.BuildSkillPayload("review", "", "1.0.0", []string{"schedule:weekly-review"}, "Review skills.", 10, 0, nil)
-
-	if _, err := configmcp.LintSkillWrite(nil, nil, payload); err == nil {
-		t.Fatal("expected rejection with no scheduler")
-	}
-}
-
-func TestLintSkillWrite_NilScheduler_AllowsBareMarkerAndCarriedOver(t *testing.T) {
-	prior := skilltest.NewVersioned("review", "", "1.0.0", []string{"schedule:daily:08:00"}, "Review skills.")
-	for _, trig := range []string{"schedule:", "schedule:daily:08:00"} {
-		payload := configmcp.BuildSkillPayload("review", "", "1.0.1", []string{trig}, "Review skills.", 10, 0, nil)
-		if _, err := configmcp.LintSkillWrite(nil, &prior, payload); err != nil {
-			t.Errorf("trigger %q: unexpected rejection: %v", trig, err)
-		}
-	}
-}
-
 func TestSkillPatch_VersionKept_Warns(t *testing.T) {
 	existing := skilltest.NewVersioned("greet", "", "1.0.0", nil, "Say hello.")
 	session, _ := newLintServer(t, &existing)
@@ -228,5 +280,39 @@ func TestSkillPatch_VersionKept_Warns(t *testing.T) {
 	}
 	if !strings.Contains(text, "version") {
 		t.Errorf("expected version warning in result: %s", text)
+	}
+}
+
+// Deleting the last schedule of a trigger-less skill makes it ambient, so the
+// delete says so; with another schedule left, or a trigger, it stays quiet.
+func TestScheduleDelete_LastScheduleOfTriggerlessSkill_Warns(t *testing.T) {
+	cases := []struct {
+		name        string
+		triggers    []string
+		second      bool
+		wantWarning bool
+	}{
+		{"last schedule", nil, false, true},
+		{"another schedule left", nil, true, false},
+		{"command trigger", []string{"command:review"}, false, false},
+	}
+	for _, tc := range cases {
+		existing := skilltest.NewVersioned("review", "", "1.0.0", tc.triggers, "Review skills.")
+		session, deps := newLintServer(t, &existing)
+		registerSchedule(t, deps.Sched, "weekly-review", "test-agent", true)
+		if tc.second {
+			registerSchedule(t, deps.Sched, "paused-review", "test-agent", false)
+		}
+
+		text, isErr := callTool(t, session, "schedule_delete", map[string]any{"name": "weekly-review"})
+		if isErr {
+			t.Fatalf("%s: unexpected error: %s", tc.name, text)
+		}
+		if got := strings.Contains(text, "every turn"); got != tc.wantWarning {
+			t.Errorf("%s: every-turn warning = %v, want %v: %s", tc.name, got, tc.wantWarning, text)
+		}
+		if _, ok := deps.Sched.GetEntry("weekly-review"); ok {
+			t.Errorf("%s: schedule not deleted", tc.name)
+		}
 	}
 }

@@ -17,7 +17,7 @@ Skills are the simplest extension point. They are markdown files with TOML or YA
 name = "daily-briefing"
 description = "Compile and deliver a daily briefing"
 version = "1.0.0"
-triggers = ["command:briefing", "schedule:morning-briefing"]
+triggers = ["command:briefing"]
 
 [requires]
 tools = ["web-search", "calendar"]
@@ -72,11 +72,11 @@ If a rewrite would change a key Denkeeper does not read, the edit is refused and
 Skills are activated by triggers:
 
 - **`command:name`** — activated when the user's message starts with `/name` or `!name` (case-insensitive), on any adapter or channel — Telegram, Discord, the web dashboard, or the REST chat API
-- **`schedule:<name>`** — marks the skill as scheduler-driven
-- **Ambient** — skills without triggers are always included in the system prompt
+- **A schedule** — a `[[schedules]]` entry whose `skill` names the skill runs it at the schedule's time
+- **Ambient** — a skill with no triggers that no schedule names is included in the system prompt on every turn
 
 {{< callout context="danger" >}}
-A `schedule:` trigger does **not** set a time. It only marks the skill as one the scheduler invokes, and the name after the colon must be an existing schedule: skill writes reject a newly added trigger naming anything else (triggers the skill already carries, and a bare `schedule:`, are accepted). The actual timing lives in a `[[schedules]]` entry that names the skill:
+The schedule names its skill; the skill does not name its schedule. A skill with no triggers that any schedule names, even a paused one, runs only when that schedule fires. Remove its last schedule and it becomes ambient. Skills do not carry `schedule:` triggers: a write that adds one is refused, and any edit removes the ones an older skill still has, with a warning. A skill's `scheduled_by` (REST, `skill_get`, `skill_list`) lists the schedules that run it.
 
 ```toml
 [[schedules]]
@@ -86,7 +86,6 @@ schedule = "0 8 * * *"
 skill = "daily-briefing"
 ```
 
-A skill with a `schedule:` trigger and no matching `[[schedules]]` entry will never fire on its own.
 {{< /callout >}}
 
 ## Other frontmatter fields
