@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1201,6 +1202,9 @@ type ProviderInstanceConfig struct {
 	APIKey       string `toml:"api_key"      json:"-"`
 	BaseURL      string `toml:"base_url"     json:"base_url,omitempty"`
 	Organization string `toml:"organization" json:"organization,omitempty"` // openai-specific
+	// AllowInsecureBaseURL lets a keyed provider use plain http to a non-loopback
+	// host, such as a LAN vLLM or LiteLLM server. See InsecureBaseURL.
+	AllowInsecureBaseURL bool `toml:"allow_insecure_base_url" json:"allow_insecure_base_url,omitempty"`
 
 	CostLimitSoft         *float64                    `toml:"cost_limit_soft"            json:"cost_limit_soft,omitempty"`
 	CostLimitHard         *float64                    `toml:"cost_limit_hard"            json:"cost_limit_hard,omitempty"`
@@ -1475,6 +1479,7 @@ func Parse(data []byte) (*Config, error) {
 	if err := validate(cfg); err != nil {
 		return nil, err
 	}
+	warnInsecureBaseURLs(cfg)
 
 	return cfg, nil
 }
@@ -2584,6 +2589,37 @@ func ValidResourceName(name string) bool {
 // providerNeedsAPIKey reports whether the given provider type requires an API key.
 func providerNeedsAPIKey(typ string) bool {
 	return typ != "ollama"
+}
+
+// InsecureBaseURL reports whether p sends its API key without TLS to a host
+// other than localhost, 127.0.0.0/8 or ::1, and has not opted out.
+// A URL that does not parse is left to the base_url shape check.
+func InsecureBaseURL(p ProviderInstanceConfig) bool {
+	if p.APIKey == "" || p.BaseURL == "" || p.AllowInsecureBaseURL {
+		return false
+	}
+	u, err := url.Parse(p.BaseURL)
+	if err != nil || strings.EqualFold(u.Scheme, "https") {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return false
+	}
+	addr, err := netip.ParseAddr(host)
+	return err != nil || !addr.IsLoopback()
+}
+
+// warnInsecureBaseURLs logs keyed providers that would send their key in
+// cleartext. It warns rather than fails so an upgrade never stops a running
+// install; the API rejects the same URLs on create, patch and test.
+func warnInsecureBaseURLs(cfg *Config) {
+	for _, p := range cfg.LLM.Providers {
+		if InsecureBaseURL(p) {
+			slog.Warn("provider sends its API key over plain http; use https or set allow_insecure_base_url = true",
+				"provider", p.Name, "base_url", p.BaseURL)
+		}
+	}
 }
 
 // validateProviderInstances checks provider names, types, and required fields.

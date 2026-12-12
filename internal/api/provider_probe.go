@@ -25,6 +25,9 @@ type providerTestInput struct {
 	BaseURL      string `json:"base_url,omitempty"`
 	Organization string `json:"organization,omitempty"`
 	Name         string `json:"name,omitempty"`
+	// AllowInsecureBaseURL permits plain http to a non-loopback host. A stored
+	// key uses the stored provider's setting instead.
+	AllowInsecureBaseURL bool `json:"allow_insecure_base_url,omitempty"`
 }
 
 // providerTestResponse classifies a key test. Status is ok, rejected (the
@@ -95,6 +98,7 @@ func (s *Server) resolveProbeTarget(input *providerTestInput) (config.ProviderIn
 	pc := config.ProviderInstanceConfig{
 		Name: "probe", Type: input.Type, APIKey: input.APIKey,
 		BaseURL: input.BaseURL, Organization: input.Organization,
+		AllowInsecureBaseURL: input.AllowInsecureBaseURL,
 	}
 	if input.Name != "" && input.APIKey == "" {
 		stored := s.findProviderInstance(input.Name)
@@ -103,6 +107,7 @@ func (s *Server) resolveProbeTarget(input *providerTestInput) (config.ProviderIn
 		}
 		// A stored key only goes to its stored URL.
 		pc.Type, pc.APIKey, pc.BaseURL = stored.Type, stored.APIKey, stored.BaseURL
+		pc.AllowInsecureBaseURL = stored.AllowInsecureBaseURL
 		if pc.Organization == "" {
 			pc.Organization = stored.Organization
 		}
@@ -110,7 +115,7 @@ func (s *Server) resolveProbeTarget(input *providerTestInput) (config.ProviderIn
 	if !config.ValidProviderType(pc.Type) {
 		return pc, http.StatusBadRequest, "invalid provider type: must be one of: anthropic, openai, openrouter, ollama"
 	}
-	if msg := validateBaseURL(pc.BaseURL); msg != "" {
+	if msg := validateProviderURL(pc); msg != "" {
 		return pc, http.StatusBadRequest, msg
 	}
 	if pc.Organization != "" && pc.Type != "openai" {

@@ -12102,6 +12102,9 @@
         "internal_api.providerCreateInput": {
             "type": "object",
             "properties": {
+                "allow_insecure_base_url": {
+                    "type": "boolean"
+                },
                 "api_key": {
                     "type": "string"
                 },
@@ -12226,6 +12229,10 @@
         "internal_api.providerTestInput": {
             "type": "object",
             "properties": {
+                "allow_insecure_base_url": {
+                    "description": "AllowInsecureBaseURL permits plain http to a non-loopback host. A stored\nkey uses the stored provider's setting instead.",
+                    "type": "boolean"
+                },
                 "api_key": {
                     "type": "string"
                 },
@@ -12266,6 +12273,10 @@
         "internal_api.providerUpdateInput": {
             "type": "object",
             "properties": {
+                "allow_insecure_base_url": {
+                    "description": "AllowInsecureBaseURL permits plain http to a non-loopback host while a key is set.",
+                    "type": "boolean"
+                },
                 "api_key": {
                     "type": "string"
                 },

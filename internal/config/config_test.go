@@ -5842,3 +5842,68 @@ func TestSkillIndex_AgentOverridesGlobal(t *testing.T) {
 		t.Error("skill_index = false under the global default is on")
 	}
 }
+
+func TestInsecureBaseURL_LoopbackAndHTTPSPass(t *testing.T) {
+	for _, u := range []string{
+		"https://192.168.1.10:8000/v1",
+		"http://localhost:4000",
+		"http://LOCALHOST:4000",
+		"http://127.5.5.5:8000", // all of 127.0.0.0/8, not only .1
+		"http://[::1]:8000/v1",
+	} {
+		if InsecureBaseURL(ProviderInstanceConfig{APIKey: "k", BaseURL: u}) {
+			t.Errorf("%s: insecure = true, want false", u)
+		}
+	}
+}
+
+func TestInsecureBaseURL_KeyOverPlainHTTPToRemoteHost(t *testing.T) {
+	for _, u := range []string{
+		"http://192.168.1.10:8000/v1",
+		"http://localhost.example.com", // a name that starts with localhost is not loopback
+		"http://127.0.0.1.nip.io",
+		"http://[::ffff:10.0.0.1]",
+	} {
+		if !InsecureBaseURL(ProviderInstanceConfig{APIKey: "k", BaseURL: u}) {
+			t.Errorf("%s: insecure = false, want true", u)
+		}
+	}
+}
+
+func TestInsecureBaseURL_KeylessOrOptedOut(t *testing.T) {
+	lan := "http://192.168.1.10:8000/v1"
+	if InsecureBaseURL(ProviderInstanceConfig{BaseURL: lan}) {
+		t.Error("keyless provider flagged; no key travels")
+	}
+	if InsecureBaseURL(ProviderInstanceConfig{APIKey: "k", BaseURL: lan, AllowInsecureBaseURL: true}) {
+		t.Error("opted-out provider flagged")
+	}
+}
+
+func TestParse_KeyOverPlainHTTPLoadsWithWarning(t *testing.T) {
+	// Existing configs keep loading after the HTTPS rule; only the API rejects.
+	cfg, err := Parse([]byte(`
+[api]
+enabled = true
+
+[[llm.providers]]
+name = "lan"
+type = "openai"
+api_key = "sk-test"
+base_url = "http://192.168.1.10:8000/v1"
+
+[[llm.providers]]
+name = "vllm"
+type = "openai"
+api_key = "sk-test"
+base_url = "http://192.168.1.11:8000/v1"
+allow_insecure_base_url = true
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if cfg.LLM.Providers[0].AllowInsecureBaseURL || !cfg.LLM.Providers[1].AllowInsecureBaseURL {
+		t.Errorf("allow_insecure_base_url = %v, %v; want false, true",
+			cfg.LLM.Providers[0].AllowInsecureBaseURL, cfg.LLM.Providers[1].AllowInsecureBaseURL)
+	}
+}

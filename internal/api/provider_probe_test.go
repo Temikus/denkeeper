@@ -201,3 +201,21 @@ func TestProbeProvider_OpenRouterStoredBaseURL(t *testing.T) {
 		t.Errorf("upstream hits = %d, want 2 (/key and /models)", hits.Load())
 	}
 }
+
+func TestProbeProvider_RejectsKeyOverPlainHTTP(t *testing.T) {
+	code, _, raw := probe(t, probeServer(&config.Config{}),
+		`{"type":"openai","api_key":"`+probeKey+`","base_url":"http://192.168.1.10:8000/v1"}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("code=%d body=%s, want 400", code, raw)
+	}
+}
+
+func TestProbeProvider_StoredKeyIgnoresCallerOptOut(t *testing.T) {
+	cfg := &config.Config{LLM: config.LLMConfig{Providers: []config.ProviderInstanceConfig{
+		{Name: "lan", Type: "openai", APIKey: probeKey, BaseURL: "http://192.168.1.10:8000/v1"},
+	}}}
+	code, _, raw := probe(t, probeServer(cfg), `{"name":"lan","allow_insecure_base_url":true}`)
+	if code != http.StatusBadRequest {
+		t.Fatalf("code=%d body=%s, want 400: only the stored setting may opt a stored key out", code, raw)
+	}
+}

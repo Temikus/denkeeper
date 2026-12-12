@@ -167,3 +167,70 @@ func TestDeleteLLMProvider_RemovesLive(t *testing.T) {
 		t.Errorf("removed = %v, want [spare]", rt.removed)
 	}
 }
+
+func TestCreateLLMProvider_RejectsKeyOverPlainHTTP(t *testing.T) {
+	s, path := providerTestServer(t, &config.Config{}, "", &fakeProviderRuntime{})
+
+	rec := httptest.NewRecorder()
+	s.handleCreateLLMProvider(rec, httptest.NewRequest(http.MethodPost, "/api/v1/llm/providers",
+		strings.NewReader(`{"name":"lan","type":"openai","api_key":"sk-x","base_url":"http://192.168.1.10:8000/v1"}`)))
+
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "allow_insecure_base_url") {
+		t.Fatalf("status %d body %s, want 400 naming the opt-out", rec.Code, rec.Body)
+	}
+	if data, _ := os.ReadFile(path); len(data) != 0 {
+		t.Errorf("rejected provider was written:\n%s", data)
+	}
+}
+
+func TestCreateLLMProvider_InsecureOptOutPersists(t *testing.T) {
+	s, path := providerTestServer(t, &config.Config{}, "", &fakeProviderRuntime{})
+
+	createProvider(t, s, `{"name":"lan","type":"openai","api_key":"sk-x","base_url":"http://192.168.1.10:8000/v1","allow_insecure_base_url":true}`)
+
+	data, _ := os.ReadFile(path)
+	cfg, err := config.Parse(append(data, "\n[api]\nenabled = true\n"...))
+	if err != nil {
+		t.Fatalf("saved config does not load: %v\n%s", err, data)
+	}
+	if !cfg.LLM.Providers[0].AllowInsecureBaseURL {
+		t.Errorf("allow_insecure_base_url not persisted:\n%s", data)
+	}
+	if !s.findProviderInstance("lan").AllowInsecureBaseURL {
+		t.Error("allow_insecure_base_url not set in memory")
+	}
+}
+
+func patchProvider(t *testing.T, s *Server, name, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/llm/providers/"+name, strings.NewReader(body))
+	req.SetPathValue("name", name)
+	rec := httptest.NewRecorder()
+	s.handlePatchLLMProvider(rec, req)
+	return rec
+}
+
+func TestPatchLLMProvider_InsecureURLRule(t *testing.T) {
+	// An http provider saved before the rule: editing other fields keeps working,
+	// while touching the key or URL needs https or the opt-out.
+	lan := config.ProviderInstanceConfig{Name: "lan", Type: "openai", APIKey: "sk-x", BaseURL: "http://192.168.1.10:8000/v1"}
+	cfg := &config.Config{LLM: config.LLMConfig{Providers: []config.ProviderInstanceConfig{lan}}}
+	toml := "[[llm.providers]]\nname = \"lan\"\ntype = \"openai\"\napi_key = \"sk-x\"\nbase_url = \"http://192.168.1.10:8000/v1\"\n"
+	s, path := providerTestServer(t, cfg, toml, &fakeProviderRuntime{})
+
+	if rec := patchProvider(t, s, "lan", `{"organization":"org-1"}`); rec.Code != http.StatusOK {
+		t.Fatalf("organization-only patch: status %d body %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := patchProvider(t, s, "lan", `{"api_key":"sk-new"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("key patch over http: status %d, want 400", rec.Code)
+	}
+	if rec := patchProvider(t, s, "lan", `{"allow_insecure_base_url":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("opt-out patch: status %d body %s, want 200", rec.Code, rec.Body)
+	}
+	if rec := patchProvider(t, s, "lan", `{"api_key":"sk-new"}`); rec.Code != http.StatusOK {
+		t.Fatalf("key patch after opt-out: status %d body %s, want 200", rec.Code, rec.Body)
+	}
+	if data, _ := os.ReadFile(path); !strings.Contains(string(data), "allow_insecure_base_url = true") {
+		t.Errorf("opt-out not persisted:\n%s", data)
+	}
+}
