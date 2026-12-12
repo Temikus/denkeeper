@@ -183,6 +183,8 @@ type deciderSkill struct {
 	Instructions string `json:"instructions_excerpt,omitempty"`
 	Scheduled    bool   `json:"scheduled"`
 	Schedule     string `json:"schedule,omitempty"`
+	// SelfEdited: the agent last edited this skill itself. No question reads it yet.
+	SelfEdited bool `json:"self_edited,omitempty"`
 }
 
 type deciderMessage struct {
@@ -210,6 +212,7 @@ func (in *supervisorReviewInput) deciderState() deciderState {
 			Description: sk.Description,
 			Scheduled:   sk.IsScheduled,
 			Schedule:    sk.ScheduleName,
+			SelfEdited:  sk.SelfEdited,
 		}
 		if in.deciderBodyLen > 0 {
 			s.Skill.Instructions = truncateForSupervisor(sk.Body, in.deciderBodyLen)
