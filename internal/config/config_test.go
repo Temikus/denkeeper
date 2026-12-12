@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -5882,6 +5884,11 @@ func TestInsecureBaseURL_KeylessOrOptedOut(t *testing.T) {
 
 func TestParse_KeyOverPlainHTTPLoadsWithWarning(t *testing.T) {
 	// Existing configs keep loading after the HTTPS rule; only the API rejects.
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
 	cfg, err := Parse([]byte(`
 [api]
 enabled = true
@@ -5890,7 +5897,7 @@ enabled = true
 name = "lan"
 type = "openai"
 api_key = "sk-test"
-base_url = "http://192.168.1.10:8000/v1"
+base_url = "http://lan-user@192.168.1.10:8000/v1?token=qs-secret"
 
 [[llm.providers]]
 name = "vllm"
@@ -5905,5 +5912,38 @@ allow_insecure_base_url = true
 	if cfg.LLM.Providers[0].AllowInsecureBaseURL || !cfg.LLM.Providers[1].AllowInsecureBaseURL {
 		t.Errorf("allow_insecure_base_url = %v, %v; want false, true",
 			cfg.LLM.Providers[0].AllowInsecureBaseURL, cfg.LLM.Providers[1].AllowInsecureBaseURL)
+	}
+	out := logs.String()
+	if !strings.Contains(out, "provider=lan") {
+		t.Errorf("no warning for the lan provider:\n%s", out)
+	}
+	if strings.Contains(out, "provider=vllm") {
+		t.Errorf("warned for the opted-out vllm provider:\n%s", out)
+	}
+	if strings.Contains(out, "lan-user") || strings.Contains(out, "qs-secret") {
+		t.Errorf("warning leaks URL credentials:\n%s", out)
+	}
+}
+
+func TestParse_LegacyOpenAIInsecureOptOut(t *testing.T) {
+	cfg, err := Parse([]byte(`
+[api]
+enabled = true
+
+[llm]
+default_provider = "openai"
+
+[llm.openai]
+api_key = "sk-test"
+base_url = "http://192.168.1.10:8000/v1"
+allow_insecure_base_url = true
+`))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	for _, p := range cfg.LLM.Providers {
+		if p.Name == "openai" && !p.AllowInsecureBaseURL {
+			t.Error("legacy [llm.openai] allow_insecure_base_url not carried to the provider instance")
+		}
 	}
 }

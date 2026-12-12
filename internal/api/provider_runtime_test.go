@@ -221,8 +221,15 @@ func TestPatchLLMProvider_InsecureURLRule(t *testing.T) {
 	if rec := patchProvider(t, s, "lan", `{"organization":"org-1"}`); rec.Code != http.StatusOK {
 		t.Fatalf("organization-only patch: status %d body %s, want 200", rec.Code, rec.Body)
 	}
+	before, _ := os.ReadFile(path)
 	if rec := patchProvider(t, s, "lan", `{"api_key":"sk-new"}`); rec.Code != http.StatusBadRequest {
 		t.Fatalf("key patch over http: status %d, want 400", rec.Code)
+	}
+	if got := s.findProviderInstance("lan").APIKey; got != "sk-x" {
+		t.Errorf("rejected patch changed the in-memory key to %q", got)
+	}
+	if after, _ := os.ReadFile(path); string(after) != string(before) {
+		t.Errorf("rejected patch rewrote TOML:\n%s", after)
 	}
 	if rec := patchProvider(t, s, "lan", `{"allow_insecure_base_url":true}`); rec.Code != http.StatusOK {
 		t.Fatalf("opt-out patch: status %d body %s, want 200", rec.Code, rec.Body)
@@ -232,5 +239,43 @@ func TestPatchLLMProvider_InsecureURLRule(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(path); !strings.Contains(string(data), "allow_insecure_base_url = true") {
 		t.Errorf("opt-out not persisted:\n%s", data)
+	}
+}
+
+func TestPatchLLMProvider_RejectsMoveToPlainHTTP(t *testing.T) {
+	cfg := &config.Config{LLM: config.LLMConfig{
+		Providers: []config.ProviderInstanceConfig{{Name: "gw", Type: "openai", APIKey: "sk-x", BaseURL: "https://gw.example.com/v1"}},
+	}}
+	toml := "[[llm.providers]]\nname = \"gw\"\ntype = \"openai\"\napi_key = \"sk-x\"\nbase_url = \"https://gw.example.com/v1\"\n"
+	s, _ := providerTestServer(t, cfg, toml, &fakeProviderRuntime{})
+
+	if rec := patchProvider(t, s, "gw", `{"base_url":"http://gw.example.com/v1"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("status %d body %s, want 400", rec.Code, rec.Body)
+	}
+	if got := s.findProviderInstance("gw").BaseURL; got != "https://gw.example.com/v1" {
+		t.Errorf("rejected patch changed base_url to %q", got)
+	}
+}
+
+func TestPatchLLMProvider_LegacyInsecureOptOutPersists(t *testing.T) {
+	// A provider from the old [llm.openai] section is written back there.
+	cfg := &config.Config{LLM: config.LLMConfig{
+		Providers: []config.ProviderInstanceConfig{{Name: "openai", Type: "openai", APIKey: "sk-x", BaseURL: "http://192.168.1.10:8000/v1"}},
+	}}
+	toml := "[api]\nenabled = true\n\n[llm]\ndefault_provider = \"openai\"\n\n[llm.openai]\napi_key = \"sk-x\"\nbase_url = \"http://192.168.1.10:8000/v1\"\n"
+	s, path := providerTestServer(t, cfg, toml, &fakeProviderRuntime{})
+
+	if rec := patchProvider(t, s, "openai", `{"allow_insecure_base_url":true}`); rec.Code != http.StatusOK {
+		t.Fatalf("status %d body %s, want 200", rec.Code, rec.Body)
+	}
+	reloaded, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range reloaded.LLM.Providers {
+		if p.Name == "openai" && !p.AllowInsecureBaseURL {
+			data, _ := os.ReadFile(path)
+			t.Errorf("opt-out lost on reload:\n%s", data)
+		}
 	}
 }

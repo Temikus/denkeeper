@@ -116,6 +116,9 @@ func (s *Server) resolveProbeTarget(input *providerTestInput) (config.ProviderIn
 		return pc, http.StatusBadRequest, "invalid provider type: must be one of: anthropic, openai, openrouter, ollama"
 	}
 	if msg := validateProviderURL(pc); msg != "" {
+		if input.Name != "" && input.APIKey == "" && config.InsecureBaseURL(pc) {
+			msg = "stored base_url must use https; set allow_insecure_base_url on the provider with PATCH to send its key over plain http"
+		}
 		return pc, http.StatusBadRequest, msg
 	}
 	if pc.Organization != "" && pc.Type != "openai" {

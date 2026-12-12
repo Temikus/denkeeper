@@ -1237,6 +1237,8 @@ type AnthropicConfig struct {
 	APIKey string `toml:"api_key"`
 	// BaseURL overrides the default API endpoint. Useful for Bedrock/Vertex proxies.
 	BaseURL string `toml:"base_url"`
+	// AllowInsecureBaseURL: see ProviderInstanceConfig.
+	AllowInsecureBaseURL bool `toml:"allow_insecure_base_url"`
 }
 
 // OpenAIConfig configures the OpenAI-compatible LLM provider.
@@ -1248,6 +1250,8 @@ type OpenAIConfig struct {
 	BaseURL string `toml:"base_url"`
 	// Organization is the optional OpenAI organization ID.
 	Organization string `toml:"organization"`
+	// AllowInsecureBaseURL: see ProviderInstanceConfig.
+	AllowInsecureBaseURL bool `toml:"allow_insecure_base_url"`
 }
 
 // FallbackConfig defines a single fallback rule for the LLM router.
@@ -1583,16 +1587,17 @@ func migrateCostsToProviders(cfg *Config, userSetSoft bool, softVal float64, use
 // if no [[llm.providers]] entry with the same name already exists. This allows users
 // to migrate incrementally from the old single-slot syntax to the new array syntax.
 func synthesizeLegacyProviders(cfg *Config) {
-	add := func(name, typ, apiKey, baseURL, org string) {
+	add := func(name, typ, apiKey, baseURL, org string, allowInsecure bool) {
 		if cfg.LLM.HasProvider(name) {
 			return
 		}
 		cfg.LLM.Providers = append(cfg.LLM.Providers, ProviderInstanceConfig{
-			Name:         name,
-			Type:         typ,
-			APIKey:       apiKey,
-			BaseURL:      baseURL,
-			Organization: org,
+			Name:                 name,
+			Type:                 typ,
+			APIKey:               apiKey,
+			BaseURL:              baseURL,
+			Organization:         org,
+			AllowInsecureBaseURL: allowInsecure,
 		})
 	}
 
@@ -1601,16 +1606,16 @@ func synthesizeLegacyProviders(cfg *Config) {
 	// api_key" error rather than "provider not found". The key check happens in
 	// validateProviderAPIKeys.
 	if cfg.LLM.Anthropic.APIKey != "" || IsProviderReferenced(cfg, "anthropic") {
-		add("anthropic", "anthropic", cfg.LLM.Anthropic.APIKey, cfg.LLM.Anthropic.BaseURL, "")
+		add("anthropic", "anthropic", cfg.LLM.Anthropic.APIKey, cfg.LLM.Anthropic.BaseURL, "", cfg.LLM.Anthropic.AllowInsecureBaseURL)
 	}
 	if cfg.LLM.OpenRouter.APIKey != "" || IsProviderReferenced(cfg, "openrouter") {
-		add("openrouter", "openrouter", cfg.LLM.OpenRouter.APIKey, "", "")
+		add("openrouter", "openrouter", cfg.LLM.OpenRouter.APIKey, "", "", false)
 	}
 	if cfg.LLM.OpenAI.APIKey != "" || IsProviderReferenced(cfg, "openai") {
-		add("openai", "openai", cfg.LLM.OpenAI.APIKey, cfg.LLM.OpenAI.BaseURL, cfg.LLM.OpenAI.Organization)
+		add("openai", "openai", cfg.LLM.OpenAI.APIKey, cfg.LLM.OpenAI.BaseURL, cfg.LLM.OpenAI.Organization, cfg.LLM.OpenAI.AllowInsecureBaseURL)
 	}
 	if cfg.LLM.Ollama.BaseURL != "" || IsProviderReferenced(cfg, "ollama") {
-		add("ollama", "ollama", "", cfg.LLM.Ollama.BaseURL, "")
+		add("ollama", "ollama", "", cfg.LLM.Ollama.BaseURL, "", false)
 	}
 }
 
@@ -2616,8 +2621,10 @@ func InsecureBaseURL(p ProviderInstanceConfig) bool {
 func warnInsecureBaseURLs(cfg *Config) {
 	for _, p := range cfg.LLM.Providers {
 		if InsecureBaseURL(p) {
+			// Log the host only: userinfo or a query string may carry credentials.
+			u, _ := url.Parse(p.BaseURL)
 			slog.Warn("provider sends its API key over plain http; use https or set allow_insecure_base_url = true",
-				"provider", p.Name, "base_url", p.BaseURL)
+				"provider", p.Name, "host", u.Host)
 		}
 	}
 }

@@ -486,12 +486,14 @@ func syncLegacyProviderConfig(c *config.Config, pc *config.ProviderInstanceConfi
 	case "anthropic":
 		c.LLM.Anthropic.APIKey = pc.APIKey
 		c.LLM.Anthropic.BaseURL = pc.BaseURL
+		c.LLM.Anthropic.AllowInsecureBaseURL = pc.AllowInsecureBaseURL
 	case "openrouter":
 		c.LLM.OpenRouter.APIKey = pc.APIKey
 	case "openai":
 		c.LLM.OpenAI.APIKey = pc.APIKey
 		c.LLM.OpenAI.BaseURL = pc.BaseURL
 		c.LLM.OpenAI.Organization = pc.Organization
+		c.LLM.OpenAI.AllowInsecureBaseURL = pc.AllowInsecureBaseURL
 	case "ollama":
 		c.LLM.Ollama.BaseURL = pc.BaseURL
 	}
