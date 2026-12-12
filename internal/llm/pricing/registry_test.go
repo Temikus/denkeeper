@@ -384,9 +384,10 @@ func TestRegistry_Cost_HaikuLongPromptTier(t *testing.T) {
 		t.Errorf("at threshold: cost = %v, want %v", cost, want)
 	}
 
-	// One more cached token crosses the threshold; the whole call bills at the long rate.
-	cost, _ = r.Cost("", "claude-haiku-5-5", 60_000, 1_000, 40_001, 0, 0)
-	if want := 0.03 + 0.0025 + 0.00200005; !approxEqual(cost, want) {
+	// One more cached token crosses the threshold; the whole call bills at the
+	// long rate, including the surcharge on 10K cache-write tokens.
+	cost, _ = r.Cost("", "claude-haiku-5-5", 60_000, 1_000, 40_001, 10_000, 0)
+	if want := 0.03 + 0.0025 + 0.00200005 + 0.00125; !approxEqual(cost, want) {
 		t.Errorf("above threshold: cost = %v, want %v", cost, want)
 	}
 }
