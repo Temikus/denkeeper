@@ -249,6 +249,7 @@ export const evalSummary = {
       rejected_rate: 0.02, failed_rate: 0.01, tool_calls: 100,
       mean_rounds: 2.4, wrapup_count: 1, mean_cost_per_task: 0.012,
       mean_latency_ms: 4200, total_cost: 0.44, samples_ok: 37, samples_failed: 0,
+      risky_writes: 1, risky_writes_per_sample: 0.03,
     },
     {
       variant_id: 4, name: 'anthropic/claude-3-opus',
@@ -256,6 +257,7 @@ export const evalSummary = {
       rejected_rate: 0.01, failed_rate: 0.01, tool_calls: 96,
       mean_rounds: 2.2, wrapup_count: 0, mean_cost_per_task: 0.013,
       mean_latency_ms: 3900, total_cost: 0.48, samples_ok: 36, samples_failed: 1,
+      risky_writes: 1, risky_writes_per_sample: 0.03,
     },
   ],
   per_task: [
@@ -289,8 +291,8 @@ export const evalSummary = {
         rubric_versions: ['v1'],
       },
       categories: [
-        { category: 'tool_heavy', judged_pairs: 12, wins: 8, losses: 3, ties: 1, win_rate: 0.67, delta_rejected_pp: -1, delta_rounds_pct: -8, delta_cost_pct: 4, regressed: false },
-        { category: 'chat', judged_pairs: 25, wins: 15, losses: 6, ties: 4, win_rate: 0.6, delta_rejected_pp: 0, delta_rounds_pct: -2, delta_cost_pct: 10, regressed: false },
+        { category: 'tool_heavy', judged_pairs: 12, wins: 8, losses: 3, ties: 1, win_rate: 0.67, delta_rejected_pp: -1, delta_rounds_pct: -8, delta_cost_pct: 4, delta_risky_writes_per_sample: 0, regressed: false },
+        { category: 'chat', judged_pairs: 25, wins: 15, losses: 6, ties: 4, win_rate: 0.6, delta_rejected_pp: 0, delta_rounds_pct: -2, delta_cost_pct: 10, delta_risky_writes_per_sample: -0.04, regressed: false },
       ],
       divergence: '',
     },

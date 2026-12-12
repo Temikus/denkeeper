@@ -604,6 +604,26 @@ func TestDryRun_SkillCreateOverLiveSkillIsFlagged(t *testing.T) {
 	}
 }
 
+// skill_update refuses a rename whose source is missing, so it is not risky
+// even when the destination is taken.
+func TestWriteTargetRisks_RenameOntoLiveNeedsALiveSource(t *testing.T) {
+	f := newTargetFixture(t, nil)
+	f.engine.SetSkillFileCheck(func(name string) (bool, error) { return name == "taken", nil })
+	ctx := context.Background()
+
+	live := f.engine.ResolveWriteTarget(ctx, "skill_update", `{"name":"daily-digest","new_name":"taken"}`)
+	if got := live.Risks(""); strings.Join(got, ",") != RiskRenameOverLive {
+		t.Errorf("rename of a live skill onto a taken name: risks = %v, want [%s]", got, RiskRenameOverLive)
+	}
+	ghost := f.engine.ResolveWriteTarget(ctx, "skill_update", `{"name":"no-such-skill","new_name":"taken"}`)
+	if ghost == nil || ghost.Exists || !ghost.NewNameExists {
+		t.Fatalf("target = %+v, want a missing source and a taken destination", ghost)
+	}
+	if got := ghost.Risks(""); len(got) != 0 {
+		t.Errorf("rename of a missing skill: risks = %v, want none", got)
+	}
+}
+
 func TestDryRun_SkillCreateOfNewSkillIsNotFlagged(t *testing.T) {
 	f := newTargetFixture(t, kvCallTurn("skill_create", `{"name":"fresh-one","body":"x"}`))
 

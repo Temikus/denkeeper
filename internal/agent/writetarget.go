@@ -251,7 +251,8 @@ func (e *Engine) resolveKVTarget(ctx context.Context, spec writeToolSpec, key st
 // writer is not foreign: the writer is stamped only by scheduled turns.
 func (t *WriteTarget) Risks(turnSkill string) []string {
 	var out []string
-	if t.Action == WriteActionRename && t.NewNameExists {
+	// skill_update refuses a rename whose source is missing, so it is no risk.
+	if t.Exists && t.Action == WriteActionRename && t.NewNameExists {
 		out = append(out, RiskRenameOverLive)
 	}
 	if !t.Exists {

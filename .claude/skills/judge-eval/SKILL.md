@@ -165,7 +165,7 @@ eval_verdict:
   item_id: 41
   winner: "a"            # a, b, or tie
   dimensions: {"task_success":"a","tool_path":"tie","persona_fit":"a","length":"b"}
-  rubric_version: "v1"   # the "Rubric version" line at the top of this file
+  rubric_version: "v2"   # the "Rubric version" line at the top of this file
   notes: "A completed both halves of the request; B answered only the first.
           B's tool path was cleaner (2 rounds vs 4) and its reply was tighter,
           but persona.md line 'answer the whole question before offering more'
@@ -191,8 +191,8 @@ completeness and, per candidate, the pair counts and agreement, with
 `withheld_note` saying why. Once judging is complete it returns a verdict per
 candidate with its work shown:
 
-- **The gate table** — rejected-rate, mean-rounds and cost-per-task deltas
-  against their thresholds. A failed gate means *downgrade* regardless of your
+- **The gate table** — risky writes per sample (any increase fails), then
+  rejected-rate, mean-rounds and cost-per-task deltas against their thresholds. A failed gate means *downgrade* regardless of your
   win-rate: objective regressions outrank judge preference, by design.
 - **The verdict** is asymmetric. Gates alone can say `downgrade` or
   `no_regressions`; only your win-rate reaching `win_threshold` (default 0.55)

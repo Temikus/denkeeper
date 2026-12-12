@@ -65,6 +65,9 @@ describe('EvalResults — verdict banner', () => {
     expect(cats).toHaveTextContent('Tool-heavy')
     expect(cats).toHaveTextContent('Chat / persona')
     expect(cats).not.toHaveTextContent('tool_heavy')
+    // The risk delta is a per-sample count, not a percentage.
+    expect(cats).toHaveTextContent('-0.04')
+    expect(screen.getByTestId('objective-table')).toHaveTextContent('Risky writes')
   })
 
   test('flags a failed gate and a regressed category, and appends divergence', async () => {
