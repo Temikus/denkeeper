@@ -52,6 +52,8 @@ const outcomeSuppressed = "suppressed"
 // (tool.Manager.IsReadOnly, the one the restricted tier trusts): read-only
 // tools run for real so the model sees a truthful world; every call that is not
 // known read-only, write or unclassified, returns a suppression marker.
+// A LiveTools dry run is the one exception: its tools run for real, writes
+// included, and pass the approval chain. Persistence and adapters stay off.
 type ExecPolicy struct {
 	// Kind selects the policy flavour and becomes the audit source.
 	Kind ExecKind
@@ -100,6 +102,11 @@ type ExecPolicy struct {
 	History []StoredMessage
 	// AuditMode is AuditFull (default) or AuditSummary.
 	AuditMode string
+	// LiveTools runs every tool call for real, through the agent's own tier
+	// and approval chain, instead of suppressing the ones not known
+	// read-only. Conversation, memory and delivery stay isolated. Honoured
+	// for ExecDryRun only: an eval sample is always suppressed.
+	LiveTools bool
 }
 
 // active reports whether p asks for non-live execution. Nil-safe: a nil
@@ -151,12 +158,24 @@ func (p *ExecPolicy) clock(fallback func() time.Time) func() time.Time {
 // suppresses reports whether a call to the named tool must be replaced by a
 // synthetic result rather than executed. Unknown tools are suppressed: the
 // read-only classification is the only "safe to execute" signal, and its
-// default is deliberately false.
+// default is deliberately false. A LiveTools dry run suppresses nothing.
 func (p *ExecPolicy) suppresses(name string, readOnly func(string) bool) bool {
-	if !p.active() {
+	if !p.active() || p.liveTools() {
 		return false
 	}
 	return readOnly == nil || !readOnly(name)
+}
+
+// liveTools reports whether tool calls run for real under this policy.
+func (p *ExecPolicy) liveTools() bool {
+	return p.active() && p.Kind == ExecDryRun && p.LiveTools
+}
+
+// skipsApproval reports whether the policy keeps calls out of the approval
+// chain. A suppressing policy runs only read-only tools, so there is nothing
+// to approve; a live-tools policy runs writes and needs the chain.
+func (p *ExecPolicy) skipsApproval() bool {
+	return p.active() && !p.liveTools()
 }
 
 // toolGrant is what the turn's permission tier lets the tool loop run. The

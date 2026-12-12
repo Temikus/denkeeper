@@ -78,7 +78,7 @@ describe('DryRunPanel', () => {
     const run = vi.fn(okRun)
     render(DryRunPanel, { props: { run, liveModel: 'moonshotai/kimi-k2.6' } })
     await clickRun()
-    await waitFor(() => expect(run).toHaveBeenCalledWith(''))
+    await waitFor(() => expect(run).toHaveBeenCalledWith('', {}))
   })
 
   test('badges the suppressed write and leaves executed calls alone', async () => {
@@ -163,7 +163,7 @@ describe('DryRunPanel', () => {
       await clickRun()
 
       await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
-      expect(run).toHaveBeenNthCalledWith(1, '')
+      expect(run).toHaveBeenNthCalledWith(1, '', {})
       expect(run).toHaveBeenNthCalledWith(2, 'moonshotai/kimi-k3')
     })
 
@@ -416,6 +416,79 @@ describe('DryRunPanel', () => {
 
 // A turn that exhausted its round budget answers with a wrap-up, and without
 // this it reads exactly like one the model chose to finish.
+describe('DryRunPanel — run tools for real', () => {
+  const liveBox = () => screen.getByRole('checkbox', { name: 'Run tools for real' })
+  async function pickCompare() {
+    await fireEvent.click(screen.getByText(/Compare with/))
+    await fireEvent.click(await screen.findByRole('option', { name: /moonshotai\/kimi-k3/ }))
+  }
+
+  test('is off by default and runs with writes suppressed', async () => {
+    const run = vi.fn(okRun)
+    render(DryRunPanel, { props: { run } })
+    expect(liveBox()).not.toBeChecked()
+    await clickRun()
+    await waitFor(() => expect(run).toHaveBeenCalledWith('', {}))
+  })
+
+  test('asks for live tools and drops the "nothing was written" promise', async () => {
+    const run = vi.fn(() => Promise.resolve(makeTranscript({ tools: 'live', suppressed_count: 0 })))
+    render(DryRunPanel, { props: { run } })
+    await fireEvent.click(liveBox())
+
+    const notice = screen.getByTestId('dry-run-notice')
+    expect(notice).toHaveTextContent(/real side effects/)
+    expect(notice).not.toHaveTextContent(/nothing was sent, written/)
+
+    await clickRun()
+    await waitFor(() => expect(run).toHaveBeenCalledWith('', { tools: 'live' }))
+    expect(await screen.findByText(/tools ran for real/)).toBeInTheDocument()
+  })
+
+  // Toggling changes what the run does, so an on-screen transcript from the
+  // other mode would misreport it.
+  test('clears the transcript when toggled', async () => {
+    render(DryRunPanel, { props: { run: okRun } })
+    await clickRun()
+    await screen.findByText('kv_set')
+    await fireEvent.click(liveBox())
+    expect(screen.queryByText('kv_set')).not.toBeInTheDocument()
+  })
+
+  // A compare menu left open while a live run starts must not attach a
+  // candidate to that run.
+  test('ignores a compare pick while a live run is in flight', async () => {
+    let resolve
+    const run = vi.fn(() => new Promise(r => { resolve = r }))
+    render(DryRunPanel, { props: { run } })
+    await fireEvent.click(liveBox())
+    await fireEvent.click(screen.getByText(/Compare with/))
+    const option = await screen.findByRole('option', { name: /moonshotai\/kimi-k3/ })
+    await clickRun()
+    await fireEvent.click(option)
+
+    resolve(makeTranscript({ tools: 'live' }))
+    await screen.findByText(/tools ran for real/)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(liveBox()).toBeChecked()
+  })
+
+  // The second side would see the first side's writes.
+  test('is unavailable while comparing, and choosing a compare model turns it off', async () => {
+    const run = vi.fn(okRun)
+    render(DryRunPanel, { props: { run } })
+    await fireEvent.click(liveBox())
+    await pickCompare()
+
+    expect(liveBox()).not.toBeChecked()
+    expect(liveBox()).toBeDisabled()
+    expect(screen.getByText(/Off while comparing/)).toBeInTheDocument()
+    await clickRun()
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
+    expect(run).toHaveBeenNthCalledWith(1, '', {})
+  })
+})
+
 describe('DryRunPanel — cut-short turns', () => {
   async function pickCompare(model = 'moonshotai/kimi-k3') {
     await fireEvent.click(screen.getByText(/Compare with/))

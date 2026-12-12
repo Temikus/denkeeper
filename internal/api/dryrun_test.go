@@ -189,6 +189,43 @@ func TestDryRunSchedule_InvalidAsOf(t *testing.T) {
 	}
 }
 
+func TestDryRunSchedule_InvalidToolsMode(t *testing.T) {
+	deps := testDeps()
+	registerTestSchedule(t, deps, "nightly")
+	srv := New(testConfig(allScopesKey()), deps, testLogger())
+
+	rec := postDryRun(t, srv, "/api/v1/schedules/nightly/dry-run", `{"tools":"read_only"}`, "dk-test-key")
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("status = %d, want 400; body: %s", rec.Code, rec.Body.String())
+	}
+}
+
+// The transcript echoes the tool mode the policy ran under, so the panel can
+// tell a run that wrote for real from one that suppressed writes.
+func TestDryRun_ToolsModeIsEchoed(t *testing.T) {
+	deps := testDeps()
+	registerTestSchedule(t, deps, "nightly")
+	srv := New(testConfig(allScopesKey()), deps, testLogger())
+
+	toolsOf := func(path, body string) string {
+		t.Helper()
+		rec := postDryRun(t, srv, path, body, "dk-test-key")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s: status = %d; body: %s", path, body, rec.Code, rec.Body.String())
+		}
+		return decodeTranscript(t, rec).Tools
+	}
+	if got := toolsOf("/api/v1/schedules/nightly/dry-run", `{}`); got != "suppress" {
+		t.Errorf("default Tools = %q, want suppress", got)
+	}
+	if got := toolsOf("/api/v1/schedules/nightly/dry-run", `{"tools":"live"}`); got != "live" {
+		t.Errorf("schedule Tools = %q, want live", got)
+	}
+	if got := toolsOf("/api/v1/skills/default/greet/dry-run", `{"message":"hi","tools":"live"}`); got != "live" {
+		t.Errorf("skill Tools = %q, want live", got)
+	}
+}
+
 func TestDryRunSchedule_RequiresWriteScope(t *testing.T) {
 	deps := testDeps()
 	registerTestSchedule(t, deps, "nightly")

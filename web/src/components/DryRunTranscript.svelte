@@ -31,6 +31,7 @@
   let summary = $derived(!transcript ? '' : [
     `${transcript.rounds} round${transcript.rounds === 1 ? '' : 's'}`,
     transcript.suppressed_count > 0 ? `${transcript.suppressed_count} suppressed` : null,
+    transcript.tools === 'live' ? 'tools ran for real' : null,
     `$${(transcript.cost_usd || 0).toFixed(4)}`,
     duration(transcript.duration_ms),
   ].filter(Boolean).join(' · '))
@@ -115,7 +116,7 @@
               {:else if call.outcome !== 'ok' && call.outcome !== 'cached'}
                 <span class="badge badge-error">{call.outcome.toUpperCase()}</span>
               {:else}
-                {duration(call.duration_ms)}
+                <span title={call.outcome === 'ok' ? 'Ran for real' : undefined}>{duration(call.duration_ms)}</span>
               {/if}
             </span>
             <span class="lane-chevron" class:open={expanded.has(i)}>&#x25B6;</span>
