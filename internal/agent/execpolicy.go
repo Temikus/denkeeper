@@ -52,6 +52,8 @@ const outcomeSuppressed = "suppressed"
 // (tool.Manager.IsReadOnly, the one the restricted tier trusts): read-only
 // tools run for real so the model sees a truthful world; every call that is not
 // known read-only, write or unclassified, returns a suppression marker.
+// A LiveTools dry run is the one exception: its tools run for real, writes
+// included, and pass the approval chain. Persistence and adapters stay off.
 type ExecPolicy struct {
 	// Kind selects the policy flavour and becomes the audit source.
 	Kind ExecKind
@@ -156,7 +158,7 @@ func (p *ExecPolicy) clock(fallback func() time.Time) func() time.Time {
 // suppresses reports whether a call to the named tool must be replaced by a
 // synthetic result rather than executed. Unknown tools are suppressed: the
 // read-only classification is the only "safe to execute" signal, and its
-// default is deliberately false.
+// default is deliberately false. A LiveTools dry run suppresses nothing.
 func (p *ExecPolicy) suppresses(name string, readOnly func(string) bool) bool {
 	if !p.active() || p.liveTools() {
 		return false

@@ -53,6 +53,9 @@
   }
 
   function choose(slot, id) {
+    // A run in flight started under the current models and tool mode; a
+    // change now would mislabel it, and a compare would follow a live run.
+    if (loading) { picking = null; return }
     if (slot === 'primary') primaryModel = id
     else {
       compareModel = id

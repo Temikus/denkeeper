@@ -455,6 +455,24 @@ describe('DryRunPanel — run tools for real', () => {
     expect(screen.queryByText('kv_set')).not.toBeInTheDocument()
   })
 
+  // A compare menu left open while a live run starts must not attach a
+  // candidate to that run.
+  test('ignores a compare pick while a live run is in flight', async () => {
+    let resolve
+    const run = vi.fn(() => new Promise(r => { resolve = r }))
+    render(DryRunPanel, { props: { run } })
+    await fireEvent.click(liveBox())
+    await fireEvent.click(screen.getByText(/Compare with/))
+    const option = await screen.findByRole('option', { name: /moonshotai\/kimi-k3/ })
+    await clickRun()
+    await fireEvent.click(option)
+
+    resolve(makeTranscript({ tools: 'live' }))
+    await screen.findByText(/tools ran for real/)
+    expect(run).toHaveBeenCalledTimes(1)
+    expect(liveBox()).toBeChecked()
+  })
+
   // The second side would see the first side's writes.
   test('is unavailable while comparing, and choosing a compare model turns it off', async () => {
     const run = vi.fn(okRun)

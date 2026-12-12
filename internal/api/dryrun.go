@@ -327,9 +327,9 @@ func (s *Server) runDryRun(w http.ResponseWriter, r *http.Request, e *agent.Engi
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("dry run failed: %v", err)})
 		return
 	}
-	s.logger.Info("dry run complete", "agent", e.Name(), "target", target,
-		"rounds", result.Rounds, "suppressed", len(result.ToolCalls), "cost", result.CostUSD)
 	transcript := buildTranscript(e.Name(), result)
+	s.logger.Info("dry run complete", "agent", e.Name(), "target", target, "tools", toolsMode(policy),
+		"rounds", result.Rounds, "tool_calls", len(result.ToolCalls), "suppressed", transcript.SuppressedN, "cost", result.CostUSD)
 	transcript.Mode = mode
 	transcript.Tools = toolsMode(policy)
 	transcript.ScheduledBy = scheduledBy
