@@ -203,7 +203,8 @@ func TestGatherSupervisorInput_DeciderSeesMoreSkillBody(t *testing.T) {
 }
 
 // Both reviewers see when the agent itself made the skill's newest edit, and
-// only then: an operator edit after it, or another agent's edit, clears it.
+// only then: an operator edit after it clears the mark, and another agent's
+// journal rows are never read.
 func TestGatherSupervisorInput_MarksSelfEditedSkill(t *testing.T) {
 	h := newSupervisorCostHarness(t, llm.SessionLimits{}, nil, nil)
 	defer h.teardown()
@@ -229,7 +230,7 @@ func TestGatherSupervisorInput_MarksSelfEditedSkill(t *testing.T) {
 	rev("default", SkillActorUser)
 	rev("other", SkillActorSelf)
 	if flagged, md := review(); flagged || strings.Contains(md, mark) {
-		t.Errorf("marked self-edited after an operator edit: decider=%v\n%s", flagged, md)
+		t.Errorf("marked self-edited after an operator edit and another agent's self edit: decider=%v\n%s", flagged, md)
 	}
 
 	rev("default", SkillActorSelf)
