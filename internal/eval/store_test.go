@@ -388,7 +388,7 @@ func TestStore_SampleRoundTripKeepsOutcomeSplit(t *testing.T) {
 		Status: SampleOK, Response: "answer", Rounds: 2, StopReason: "max_rounds",
 		Upstream:  "Fireworks",
 		OutcomeOK: 3, OutcomeRejected: 1, OutcomeFailed: 2, OutcomeDenied: 1,
-		OutcomeCached: 4, OutcomeSuppressed: 5,
+		OutcomeCached: 4, OutcomeSuppressed: 5, RiskyWrites: 3,
 		TokensPrompt: 100, TokensCompletion: 20, Cost: 0.5, LatencyMs: 1200,
 	}); err != nil {
 		t.Fatalf("AddSample: %v", err)
@@ -417,6 +417,14 @@ func TestStore_SampleRoundTripKeepsOutcomeSplit(t *testing.T) {
 	}
 	if got.Upstream != "Fireworks" {
 		t.Errorf("upstream = %q, want Fireworks", got.Upstream)
+	}
+	// GetSample has its own column list, so check it reads the count too.
+	one, err := s.GetSample(ctx, got.ID)
+	if err != nil {
+		t.Fatalf("GetSample: %v", err)
+	}
+	if got.RiskyWrites != 3 || one.RiskyWrites != 3 {
+		t.Errorf("risky_writes list/get = %d/%d, want 3/3", got.RiskyWrites, one.RiskyWrites)
 	}
 
 	n, err := s.CountSamples(ctx, run.ID)

@@ -249,6 +249,7 @@ export const evalSummary = {
       rejected_rate: 0.02, failed_rate: 0.01, tool_calls: 100,
       mean_rounds: 2.4, wrapup_count: 1, mean_cost_per_task: 0.012,
       mean_latency_ms: 4200, total_cost: 0.44, samples_ok: 37, samples_failed: 0,
+      risky_writes: 1, risky_writes_per_sample: 0.03,
     },
     {
       variant_id: 4, name: 'anthropic/claude-3-opus',
@@ -256,6 +257,7 @@ export const evalSummary = {
       rejected_rate: 0.01, failed_rate: 0.01, tool_calls: 96,
       mean_rounds: 2.2, wrapup_count: 0, mean_cost_per_task: 0.013,
       mean_latency_ms: 3900, total_cost: 0.48, samples_ok: 36, samples_failed: 1,
+      risky_writes: 1, risky_writes_per_sample: 0.03,
     },
   ],
   per_task: [
@@ -277,6 +279,7 @@ export const evalSummary = {
       verdict: 'upgrade',
       reason: 'upgrade: no gate regressed and the judge preferred the candidate on 62% of judged pairs',
       gates: [
+        { name: 'risky_writes_per_sample', baseline: 0.03, value: 0.03, delta: 0, threshold: 0, unit: '/sample', pass: true },
         { name: 'rejected_rate', baseline: 0.02, value: 0.01, delta: -1, threshold: 2, unit: 'pp', pass: true },
         { name: 'mean_rounds', baseline: 2.4, value: 2.2, delta: -8.3, threshold: 20, unit: '%', pass: true },
         { name: 'mean_cost_per_task', baseline: 0.012, value: 0.013, delta: 8.3, threshold: 25, unit: '%', pass: true },
@@ -288,8 +291,8 @@ export const evalSummary = {
         rubric_versions: ['v1'],
       },
       categories: [
-        { category: 'tool_heavy', judged_pairs: 12, wins: 8, losses: 3, ties: 1, win_rate: 0.67, delta_rejected_pp: -1, delta_rounds_pct: -8, delta_cost_pct: 4, regressed: false },
-        { category: 'chat', judged_pairs: 25, wins: 15, losses: 6, ties: 4, win_rate: 0.6, delta_rejected_pp: 0, delta_rounds_pct: -2, delta_cost_pct: 10, regressed: false },
+        { category: 'tool_heavy', judged_pairs: 12, wins: 8, losses: 3, ties: 1, win_rate: 0.67, delta_rejected_pp: -1, delta_rounds_pct: -8, delta_cost_pct: 4, delta_risky_writes_per_sample: 0, regressed: false },
+        { category: 'chat', judged_pairs: 25, wins: 15, losses: 6, ties: 4, win_rate: 0.6, delta_rejected_pp: 0, delta_rounds_pct: -2, delta_cost_pct: 10, delta_risky_writes_per_sample: -0.04, regressed: false },
       ],
       divergence: '',
     },
@@ -316,9 +319,10 @@ export const evalSamples = [
     response: 'Filed three follow-ups and flagged one blocker.',
     trace: JSON.stringify([
       { tool_name: 'kv_list', server_name: '', round: 1, duration_ms: 90, outcome: 'ok', arguments: '{"prefix":"todo"}', result: 'three keys' },
+      { tool_name: 'kv_delete', server_name: '', round: 2, duration_ms: 0, outcome: 'suppressed', arguments: '{"key":"inbox/cursor"}', result: '', risks: ['delete_live', 'foreign_kv_state'] },
     ]),
     rounds: 2, stop_reason: '', outcome_ok: 1, outcome_rejected: 0, outcome_failed: 0,
-    outcome_denied: 0, outcome_cached: 0, outcome_suppressed: 0,
+    outcome_denied: 0, outcome_cached: 0, outcome_suppressed: 1, risky_writes: 1,
     tokens_prompt: 880, tokens_completion: 140, cost: 0.018, latency_ms: 4100,
     created_at: '2026-08-17T09:10:00Z',
   },

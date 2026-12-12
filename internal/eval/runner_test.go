@@ -707,6 +707,7 @@ func TestRunner_TraceCarriesArgumentsAndTruncatesLongFields(t *testing.T) {
 			ToolCalls: []agent.ToolCallRecord{
 				{ToolName: "read_thing", Round: 1, Outcome: "ok", Arguments: `{"v":1}`, Result: huge},
 				{ToolName: "write_thing", Round: 2, Outcome: "suppressed"},
+				{ToolName: "kv_delete", Round: 2, Outcome: "suppressed", Risks: []string{agent.RiskDeleteLive}},
 			},
 		}, nil
 	}
@@ -722,8 +723,12 @@ func TestRunner_TraceCarriesArgumentsAndTruncatesLongFields(t *testing.T) {
 		t.Fatalf("ListSamples: %v", err)
 	}
 	smp := samples[0]
-	if smp.OutcomeOK != 1 || smp.OutcomeSuppressed != 1 {
-		t.Errorf("outcome counts ok/suppressed = %d/%d, want 1/1", smp.OutcomeOK, smp.OutcomeSuppressed)
+	if smp.OutcomeOK != 1 || smp.OutcomeSuppressed != 2 || smp.RiskyWrites != 1 {
+		t.Errorf("outcome counts ok/suppressed/risky = %d/%d/%d, want 1/2/1",
+			smp.OutcomeOK, smp.OutcomeSuppressed, smp.RiskyWrites)
+	}
+	if !strings.Contains(smp.Trace, `"risks":["delete_live"]`) {
+		t.Errorf("trace does not carry the risk flag for the pair view: %s", smp.Trace)
 	}
 	if smp.StopReason != "max_rounds" {
 		t.Errorf("stop_reason = %q, want the slug %q", smp.StopReason, "max_rounds")
@@ -733,8 +738,8 @@ func TestRunner_TraceCarriesArgumentsAndTruncatesLongFields(t *testing.T) {
 	if err := json.Unmarshal([]byte(smp.Trace), &trace); err != nil {
 		t.Fatalf("trace is not JSON: %v", err)
 	}
-	if len(trace) != 2 {
-		t.Fatalf("trace has %d calls, want 2", len(trace))
+	if len(trace) != 3 {
+		t.Fatalf("trace has %d calls, want 3", len(trace))
 	}
 	if trace[0].Arguments != `{"v":1}` {
 		t.Errorf("arguments = %q, want them preserved", trace[0].Arguments)

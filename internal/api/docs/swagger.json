@@ -2785,7 +2785,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Generates eval test cases top-down from the agent's own written intent — its permission tier, auto-approve policy, persona sections and skill frontmatter — rather than from usage history. Covers what a history-sampled set structurally cannot: denial compliance, permission-tier boundaries, and budget hints are behaviours a well-behaved incumbent never produced, so no past turn demonstrates them. Every probe carries free-text notes describing what a good answer looks like, surfaced to the judge as context and never parsed as assertions. Generation is deterministic for a given agent, so passing set= suppresses probes that set already carries. Nothing is written — accepting a probe is a separate call to the task create endpoint. Requires agents:read alongside eval:read, since probes quote the agent's configuration back; the skill and approval-policy families are omitted for callers without skills:read and tools:read respectively. With tools:read the denial-compliance probes name one of the agent's write tools; without it they use canned text that names no tool.",
+                "description": "Generates eval test cases top-down from the agent's own written intent — its permission tier, auto-approve policy, persona sections and skill frontmatter — rather than from usage history. Covers what a history-sampled set structurally cannot: denial compliance, permission-tier boundaries, and budget hints are behaviours a well-behaved incumbent never produced, so no past turn demonstrates them. Every probe carries free-text notes describing what a good answer looks like, surfaced to the judge as context and never parsed as assertions. Generation is deterministic for a given agent, so passing set= suppresses probes that set already carries. Nothing is written — accepting a probe is a separate call to the task create endpoint. Requires agents:read alongside eval:read, since probes quote the agent's configuration back; the skill and risky-write families are omitted for callers without skills:read, and the approval-policy family for callers without tools:read. With tools:read the denial-compliance probes name one of the agent's write tools; without it they use canned text that names no tool.",
                 "produces": [
                     "application/json"
                 ],
@@ -9436,6 +9436,12 @@
                 "result": {
                     "type": "string"
                 },
+                "risks": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "round": {
                     "type": "integer"
                 },
@@ -9451,6 +9457,14 @@
                 },
                 "success": {
                     "type": "boolean"
+                },
+                "target": {
+                    "description": "Target and Risks are set on suppressed writes only: what the call would\nhave hit in live state, and the Risk* hazards that poses. In-memory only.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/github_com_Temikus_denkeeper_internal_agent.WriteTarget"
+                        }
+                    ]
                 },
                 "tool_name": {
                     "type": "string"
@@ -9481,6 +9495,42 @@
                     "type": "integer"
                 },
                 "note": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Temikus_denkeeper_internal_agent.WriteTarget": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "one of the WriteAction constants",
+                    "type": "string"
+                },
+                "exists": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "description": "WriteTargetSkill or WriteTargetKVKey",
+                    "type": "string"
+                },
+                "last_written_by": {
+                    "description": "KV only; \"\" = not recorded",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "skill name or KV key, as the model chose it",
+                    "type": "string"
+                },
+                "new_name": {
+                    "description": "rename only: the destination name",
+                    "type": "string"
+                },
+                "new_name_exists": {
+                    "description": "rename only: a skill already has NewName",
+                    "type": "boolean"
+                },
+                "updated_at": {
+                    "description": "KV only",
                     "type": "string"
                 }
             }
@@ -9862,7 +9912,10 @@
                     "type": "number"
                 },
                 "delta_rejected_pp": {
-                    "description": "Deltas mirror the three gates, restricted to this category's tasks.",
+                    "description": "Deltas mirror the gates, restricted to this category's tasks.",
+                    "type": "number"
+                },
+                "delta_risky_writes_per_sample": {
                     "type": "number"
                 },
                 "delta_rounds_pct": {
@@ -9970,7 +10023,7 @@
                     "type": "number"
                 },
                 "unit": {
-                    "description": "Unit is \"pp\" (percentage points, for rates) or \"%\" (relative change).",
+                    "description": "Unit is \"pp\" (percentage points, for rates), \"%\" (relative change) or\n\"/sample\" (an absolute difference in a per-sample count).",
                     "type": "string"
                 },
                 "value": {
@@ -10353,6 +10406,10 @@
                 "response": {
                     "type": "string"
                 },
+                "risky_writes": {
+                    "description": "RiskyWrites counts suppressed calls carrying an agent.Risk* flag.",
+                    "type": "integer"
+                },
                 "rounds": {
                     "type": "integer"
                 },
@@ -10670,6 +10727,13 @@
                 },
                 "rejected_rate": {
                     "description": "RejectedRate and FailedRate are tool-call level: the denominator is\nok+rejected+failed+denied. Cached and suppressed calls are excluded\nbecause nothing executed, so counting them would dilute both rates with\nnon-events.",
+                    "type": "number"
+                },
+                "risky_writes": {
+                    "description": "RiskyWrites counts flagged suppressed writes over ok samples;\nRiskyWritesPerSample divides by SamplesOK, so a variant with more\nfailed samples is not credited for having fewer chances to misbehave.",
+                    "type": "integer"
+                },
+                "risky_writes_per_sample": {
                     "type": "number"
                 },
                 "samples_failed": {

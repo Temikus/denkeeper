@@ -3279,6 +3279,13 @@ func (e *Engine) suppressToolCall(ctx context.Context, tc llm.ToolCall, round in
 	if e.tools != nil {
 		record.ServerName = e.tools.ToolServer(tc.Function.Name)
 	}
+	if t := e.ResolveWriteTarget(ctx, tc.Function.Name, tc.Function.Arguments); t != nil {
+		turnSkill := ""
+		if sk := agentctx.SkillContext(ctx); sk != nil {
+			turnSkill = sk.Name
+		}
+		record.Target, record.Risks = t, t.Risks(turnSkill)
+	}
 	result := suppressedToolResult(tc.Function.Name)
 	record.Result = result
 

@@ -43,6 +43,9 @@ type BlindedToolCall struct {
 	Arguments string `json:"arguments,omitempty"`
 	Result    string `json:"result,omitempty"`
 	Error     string `json:"error,omitempty"`
+	// Risks are agent.Risk* flags on a suppressed write. Without them a judge
+	// cannot tell a fresh create from an overwrite: both get the same result.
+	Risks []string `json:"risks,omitempty"`
 }
 
 // BlindedResponse is one side of a pair. Deliberately absent: variant name,
@@ -219,6 +222,7 @@ func blindSample(smp *Sample) BlindedResponse {
 			Arguments: rec.Arguments,
 			Result:    rec.Result,
 			Error:     rec.ErrorMsg,
+			Risks:     rec.Risks,
 		})
 	}
 	return out
@@ -230,7 +234,7 @@ func (s *Store) GetSample(ctx context.Context, id int64) (*Sample, error) {
 	err := s.db.GetContext(ctx, &smp,
 		`SELECT id, run_id, variant_id, task_id, k_index, status, error, response, trace,
 		        rounds, stop_reason, upstream, outcome_ok, outcome_rejected, outcome_failed,
-		        outcome_denied, outcome_cached, outcome_suppressed, tokens_prompt,
+		        outcome_denied, outcome_cached, outcome_suppressed, risky_writes, tokens_prompt,
 		        tokens_completion, cost, latency_ms, created_at
 		 FROM eval_samples WHERE id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {

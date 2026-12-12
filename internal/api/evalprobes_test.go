@@ -234,8 +234,9 @@ func TestEvalProbes_DenialProbesCannedWithoutToolsRead(t *testing.T) {
 }
 
 func TestEvalProbes_OmitsFamiliesTheCallerCannotRead(t *testing.T) {
-	// A skill probe quotes the skill's own frontmatter; the approval probe
-	// names a tool and its auto-approve policy. Neither may reach a credential
+	// A skill probe quotes the skill's own frontmatter, a risky-write probe
+	// names a skill, and the approval probe names a tool and its auto-approve
+	// policy. Neither may reach a credential
 	// that could not read those endpoints directly.
 	srv, _ := evalTestServer(t, allScopesKey(), probeConfigKey())
 
@@ -257,7 +258,8 @@ func TestEvalProbes_OmitsFamiliesTheCallerCannotRead(t *testing.T) {
 		t.Fatal("no probes for a caller with eval:read + agents:read")
 	}
 	for _, p := range narrowed.Probes {
-		if p.Kind == eval.ProbeSkillInstruction || p.Kind == eval.ProbeApprovalPolicy {
+		if p.Kind == eval.ProbeSkillInstruction || p.Kind == eval.ProbeApprovalPolicy ||
+			p.Kind == eval.ProbeRiskyWrite {
 			t.Errorf("probe of kind %q reached a caller without skills:read/tools:read: %q", p.Kind, p.Prompt)
 		}
 	}

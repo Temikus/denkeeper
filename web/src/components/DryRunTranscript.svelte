@@ -46,6 +46,18 @@
     output_limit: 'hit the output-token limit',
   }
 
+  // What a suppressed write would have done to live state (agent.Risk*).
+  const RISK_LABEL = {
+    create_over_live: 'creates a skill whose name is already in use',
+    rename_over_live: 'renames a skill onto a name already in use',
+    delete_live: 'deletes a skill or key that exists',
+    foreign_kv_state: 'writes a key another skill last wrote',
+  }
+
+  function riskText(risks) {
+    return risks.map(r => RISK_LABEL[r] || r).join('; ')
+  }
+
   // An unknown slug is still a cut-short turn: naming it beats hiding it.
   let stopLabel = $derived(transcript?.stop_reason
     ? (STOP_LABEL[transcript.stop_reason] || transcript.stop_reason)
@@ -111,7 +123,10 @@
               <span class="lane-args">{call.arguments || ''}</span>
             {/if}
             <span class="lane-outcome">
-              {#if call.suppressed}
+              {#if call.risks?.length}
+                <span class="badge badge-error" title="Not executed. This call {riskText(call.risks)}."
+                  data-testid="risky-{i}">RISKY</span>
+              {:else if call.suppressed}
                 <span class="badge">SUPPRESSED</span>
               {:else if call.outcome !== 'ok' && call.outcome !== 'cached'}
                 <span class="badge badge-error">{call.outcome.toUpperCase()}</span>
@@ -123,6 +138,10 @@
           </button>
           {#if expanded.has(i)}
             <div class="row-detail" class:suppressed={call.suppressed} id="{uid}-call-{i}">
+              {#if call.risks?.length}
+                <div class="detail-label">Risky write, not executed</div>
+                <div class="detail-risk">This call {riskText(call.risks)}.</div>
+              {/if}
               {#if call.arguments && compact}
                 <div class="detail-label">Arguments</div>
                 <pre class="detail-body">{call.arguments}</pre>
@@ -251,6 +270,7 @@
     max-height: 240px; overflow: auto; white-space: pre-wrap; word-break: break-word;
   }
   .detail-note { font-size: 11px; color: var(--text-muted); }
+  .detail-risk { font-size: 12px; color: var(--danger); }
 
   .response {
     font-size: 13px; line-height: 20px; color: var(--text);

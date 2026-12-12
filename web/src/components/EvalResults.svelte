@@ -72,6 +72,7 @@
   }
 
   const GATE_LABEL = {
+    risky_writes_per_sample: 'Risky writes per turn',
     rejected_rate: 'Rejected tool calls',
     mean_rounds: 'Rounds per test case',
     mean_cost_per_task: 'Cost per test case',
@@ -127,12 +128,15 @@
   function fmtDelta(v, unit) {
     if (v == null) return '—'
     const sign = v > 0 ? '+' : ''
+    // A per-turn count: one extra risky write in 30 turns must not read +0.0.
+    if (unit === '/sample') return `${sign}${v.toFixed(2)}`
     return `${sign}${v.toFixed(1)}${unit === 'pp' ? ' pp' : '%'}`
   }
 
   /** The allowed column is a ceiling, not a measurement, so it reads as one. */
   function fmtThreshold(gate) {
     if (gate.threshold == null) return '—'
+    if (gate.unit === '/sample') return 'no increase'
     return gate.unit === 'pp'
       ? `≤ +${gate.threshold.toFixed(1)} pp`
       : `≤ +${gate.threshold.toFixed(0)}%`
@@ -600,6 +604,7 @@
                 <th>Rejected</th>
                 <th>Rounds</th>
                 <th>Cost</th>
+                <th>Risky writes</th>
               </tr>
             </thead>
             <tbody>
@@ -615,6 +620,7 @@
                   <td>{fmtDelta(c.delta_rejected_pp, 'pp')}</td>
                   <td>{fmtDelta(c.delta_rounds_pct, '%')}</td>
                   <td>{fmtDelta(c.delta_cost_pct, '%')}</td>
+                  <td>{fmtDelta(c.delta_risky_writes_per_sample ?? 0, '/sample')}</td>
                 </tr>
               {/each}
             </tbody>
@@ -697,6 +703,10 @@
           </tr>
         </thead>
         <tbody>
+          <tr>
+            <td>Risky writes</td>
+            {#each variants as v (v.variant_id)}<td>{v.risky_writes ?? 0}</td>{/each}
+          </tr>
           <tr>
             <td>Rejected tool calls</td>
             {#each variants as v (v.variant_id)}<td>{fmtPct(v.rejected_rate)}</td>{/each}

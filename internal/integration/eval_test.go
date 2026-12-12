@@ -472,7 +472,7 @@ func TestEvalRun_JudgedEndToEndProducesAnUpgradeVerdict(t *testing.T) {
 	if summary.Completeness.PairsJudged != 2 {
 		t.Errorf("pairs judged = %d, want 2", summary.Completeness.PairsJudged)
 	}
-	if len(vv.Gates) != 3 || vv.Reason == "" {
+	if len(vv.Gates) != 4 || vv.Reason == "" {
 		t.Errorf("verdict arrived without its work: %d gates, reason %q", len(vv.Gates), vv.Reason)
 	}
 }

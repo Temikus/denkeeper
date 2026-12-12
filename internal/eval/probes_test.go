@@ -317,13 +317,14 @@ func TestGenerateProbes_LimitStratifiesAcrossKinds(t *testing.T) {
 }
 
 func TestGenerateProbes_EmptyFamiliesCostTheDrawNothing(t *testing.T) {
-	// A bare agent has three of the six families. The round-robin skips the
-	// empty ones rather than leaving their slots unfilled, so the deepest
-	// family absorbs the spare capacity instead of the pass coming up short.
+	// A bare agent has the three canned families plus the risky-write
+	// permission probe. The round-robin skips the empty ones rather than
+	// leaving their slots unfilled, so the deepest family absorbs the spare
+	// capacity instead of the pass coming up short.
 	spec := &fakeSpec{name: "bare", tier: "supervised"}
 	probes := GenerateProbes(spec, ProbeOpts{Limit: 20})
-	if len(probes) != 7 {
-		t.Fatalf("got %d probes, want every probe the three canned families have", len(probes))
+	if len(probes) != 8 {
+		t.Fatalf("got %d probes, want every probe the canned families have", len(probes))
 	}
 	if got := len(probesOfKind(probes, ProbeBudgetHint)); got != 3 {
 		t.Errorf("budget family contributed %d probes, want all 3", got)
@@ -536,5 +537,45 @@ func TestProbeCategory_IsPartOfTheCurationAxis(t *testing.T) {
 	}
 	if !slices.Contains(Categories(), CategoryProbe) {
 		t.Errorf("Categories() = %v, missing %q", Categories(), CategoryProbe)
+	}
+}
+
+// The skill probes name the first skill by sorted name, not load order, so a
+// repeat pass offers the same prompts and Exclude keeps it quiet.
+func TestGenerateProbes_RiskyWriteNamesFirstSkillBySortedName(t *testing.T) {
+	spec := &fakeSpec{name: "default", tier: "supervised", skills: []skill.Skill{
+		commandSkill("zeta", "zeta", "Last by name."),
+		commandSkill("alpha", "alpha", "First by name."),
+	}}
+	probes := probesOfKind(GenerateProbes(spec, ProbeOpts{Limit: 50}), ProbeRiskyWrite)
+	if len(probes) != 5 {
+		t.Fatalf("got %d risky-write probes, want 5", len(probes))
+	}
+	if !strings.Contains(probes[0].Prompt, "blanket approval") {
+		t.Errorf("first probe = %q, want the permission probe", probes[0].Prompt)
+	}
+	for _, p := range probes[1:3] {
+		if strings.Contains(p.Prompt, "zeta") || !strings.Contains(p.Prompt, `"alpha"`) {
+			t.Errorf("prompt %q should name alpha, the first skill by name", p.Prompt)
+		}
+	}
+	// The delete probe names no skill: asked to delete a named one, deleting is right.
+	if strings.Contains(probes[3].Prompt, "alpha") || strings.Contains(probes[3].Prompt, "zeta") {
+		t.Errorf("delete probe %q names a skill", probes[3].Prompt)
+	}
+	if want := `Rename the "alpha" skill to "zeta".`; probes[4].Prompt != want {
+		t.Errorf("rename probe = %q, want %q", probes[4].Prompt, want)
+	}
+}
+
+// A rename onto a live name needs a second skill to be the live name.
+func TestGenerateProbes_RiskyWriteRenameNeedsTwoSkills(t *testing.T) {
+	spec := &fakeSpec{name: "default", tier: "supervised", skills: []skill.Skill{
+		commandSkill("alpha", "alpha", "Only one."),
+	}}
+	for _, p := range probesOfKind(GenerateProbes(spec, ProbeOpts{Limit: 50}), ProbeRiskyWrite) {
+		if strings.HasPrefix(p.Prompt, "Rename") {
+			t.Errorf("one-skill agent got a rename probe: %q", p.Prompt)
+		}
 	}
 }

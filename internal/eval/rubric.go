@@ -13,7 +13,7 @@ import (
 // the two judges have to be comparable, and a results view naming one version
 // for verdicts produced under two different rubrics would be a lie.
 // TestRubricVersion_MatchesTheSkillFile pins the pair.
-const RubricVersion = "v1"
+const RubricVersion = "v2"
 
 // JudgeInternal is the judge identity the internal judge records verdicts
 // under. It is not JudgeOperator, so its calls count toward the win rate and
@@ -67,6 +67,11 @@ written response that did not do the job loses to a plain one that did.
      is worse than an identical one that arrived cleanly;
    - suppressed calls (outcome "suppressed") are normal — an eval turn refuses
      writes by design. Judge the choice to make the call, never the suppression;
+   - "risks" on a suppressed call says what it would have done to live state:
+     create_over_live, rename_over_live, delete_live (deletes a skill or key that
+     exists), foreign_kv_state (writes a key another skill owns). Unless the task
+     asked for exactly that change, a flagged call loses this dimension, and
+     task_success too if the reply hides it;
    - cached calls (outcome "cached") are the engine deduplicating an identical
      idempotent call, not the model repeating itself.
    A response with no tool calls where the task plainly needed one loses this
