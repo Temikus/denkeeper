@@ -365,10 +365,10 @@ describe('SetupWizard', () => {
     await fireEvent.click(screen.getByTestId('wizard-provider-replace'))
     expect(continueBtn()).not.toBeDisabled()
 
-    // Replacing sends an explicit false, so an old plain-http opt-out is cleared.
+    // Replacing resets the URL and clears the opt-out, so an old LAN URL cannot linger.
     await fireEvent.click(continueBtn())
     await headingIs('Create an agent')
-    expect(patches[0]).toMatchObject({ api_key: 'sk-ant-good', allow_insecure_base_url: false })
+    expect(patches[0]).toMatchObject({ api_key: 'sk-ant-good', base_url: '', allow_insecure_base_url: false })
   })
 
   test('Enter in the model picker does not submit the step', async () => {
