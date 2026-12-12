@@ -28,14 +28,14 @@ same session (step 2), and nothing else:
 ```bash
 # Calibrating over the same session (step 2):
 denkeeper keys create judge --scopes eval:read,eval:write,eval:operator
-# Headless, no calibration:
-denkeeper keys create judge --scopes eval:read,eval:write
+# Or, for a headless run with no calibration, instead:
+# denkeeper keys create judge --scopes eval:read,eval:write
 ```
 
 A judge key with wider scopes can start runs and spend money; this one can read
 pairs and write verdicts, and that is all it should ever be able to do. Every
-verdict is recorded under the key's name; only `eval:operator` lets a call
-record as `operator`.
+verdict is recorded under the key's name; only `eval:operator` (or `admin`) lets
+a call record as `operator`.
 
 Add the server to Claude Code (adjust host and key):
 
