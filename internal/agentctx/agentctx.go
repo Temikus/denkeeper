@@ -57,6 +57,8 @@ type SkillSummary struct {
 	Body         string // skill body (markdown); truncated at render time
 	IsScheduled  bool
 	ScheduleName string
+	// SelfEdited: the skill's newest journal revision is the agent's own edit.
+	SelfEdited bool
 }
 
 // WithAdapter returns a context carrying the adapter name (e.g. "telegram", "ws").

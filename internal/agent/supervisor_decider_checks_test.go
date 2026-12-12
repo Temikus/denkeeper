@@ -6,10 +6,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Temikus/denkeeper/internal/adapter"
 	"github.com/Temikus/denkeeper/internal/agentctx"
 	"github.com/Temikus/denkeeper/internal/audit"
 	"github.com/Temikus/denkeeper/internal/llm"
 	"github.com/Temikus/denkeeper/internal/scriptmcp"
+	"github.com/Temikus/denkeeper/internal/skill"
+	"github.com/Temikus/denkeeper/internal/skill/skilltest"
 )
 
 func TestDecideSupervisorOutcome_PrivateDataInLocalToolApproves(t *testing.T) {
@@ -196,6 +199,46 @@ func TestGatherSupervisorInput_DeciderSeesMoreSkillBody(t *testing.T) {
 	}
 	if strings.Contains(in.markdown(), "PRESCRIBED_CODE") {
 		t.Error("supervisor prompt grew past its own excerpt cap")
+	}
+}
+
+// Both reviewers see when the agent itself made the skill's newest edit, and
+// only then: an operator edit after it, or another agent's edit, clears it.
+func TestGatherSupervisorInput_MarksSelfEditedSkill(t *testing.T) {
+	h := newSupervisorCostHarness(t, llm.SessionLimits{}, nil, nil)
+	defer h.teardown()
+
+	matched := []skill.Skill{skilltest.New("digest", "Daily digest.", []string{"schedule:daily"}, "Email the digest.")}
+	msg := adapter.IncomingMessage{Adapter: "test", ExternalID: "x", SkillName: "digest", IsScheduled: true}
+	tc := llm.ToolCall{ID: "1", Type: "function", Function: llm.FunctionCall{Name: "kv_get", Arguments: `{"key":"k"}`}}
+	review := func() (bool, string) {
+		ctx := h.engine.turnContext(context.Background(), msg, "c1", matched, nil)
+		in := h.engine.gatherSupervisorInput(ctx, tc, "c1")
+		return in.deciderState().Skill.SelfEdited, in.markdown()
+	}
+	rev := func(agentName, actor string) {
+		if _, err := h.store.AppendSkillRevision(context.Background(), SkillRevision{
+			Agent: agentName, TransitionID: actor + agentName, Op: SkillOpUpdate, SkillName: "digest", Actor: actor,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const mark = "**Last edited by**: this agent"
+
+	rev("default", SkillActorSelf)
+	rev("default", SkillActorUser)
+	rev("other", SkillActorSelf)
+	if flagged, md := review(); flagged || strings.Contains(md, mark) {
+		t.Errorf("marked self-edited after an operator edit: decider=%v\n%s", flagged, md)
+	}
+
+	rev("default", SkillActorSelf)
+	flagged, md := review()
+	if !flagged {
+		t.Error("decider state not marked self_edited after the agent's own edit")
+	}
+	if !strings.Contains(md, mark) {
+		t.Errorf("supervisor prompt missing the self-edited line:\n%s", md)
 	}
 }
 
