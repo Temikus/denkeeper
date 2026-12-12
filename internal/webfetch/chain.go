@@ -32,23 +32,28 @@ func (c *ChainFetcher) Name() string { return "chain" }
 // Fetch tries the primary fetcher; falls back to the enhanced fetcher if the
 // primary result appears empty or too short (likely a JS-rendered page).
 func (c *ChainFetcher) Fetch(ctx context.Context, url string) (*FetchResult, error) {
+	fallback := c.fallback
+	// A listed private host's URL stays on this network: Jina can't reach it.
+	if d, ok := c.primary.(*DefaultFetcher); ok && d.listsPrivateHost(url) {
+		fallback = nil
+	}
 	result, err := c.primary.Fetch(ctx, url)
 	if err != nil {
 		// Neither a URL the network policy blocks nor one the site's robots.txt
 		// or agents.txt disallows may reach a third-party fallback such as Jina.
-		if c.fallback == nil || errors.Is(err, netguard.ErrBlocked) || errors.Is(err, ErrDisallowed) {
+		if fallback == nil || errors.Is(err, netguard.ErrBlocked) || errors.Is(err, ErrDisallowed) {
 			return nil, err
 		}
 		c.logger.Debug("primary fetch failed, trying fallback",
-			"url", url, "primary", c.primary.Name(), "fallback", c.fallback.Name(), "error", err)
-		return c.fallback.Fetch(ctx, url)
+			"url", url, "primary", c.primary.Name(), "fallback", fallback.Name(), "error", err)
+		return fallback.Fetch(ctx, url)
 	}
 
 	// If content looks empty, try fallback.
-	if c.fallback != nil && looksEmpty(result.Content) {
+	if fallback != nil && looksEmpty(result.Content) {
 		c.logger.Debug("primary fetch returned empty content, trying fallback",
-			"url", url, "primary", c.primary.Name(), "fallback", c.fallback.Name())
-		fbResult, fbErr := c.fallback.Fetch(ctx, url)
+			"url", url, "primary", c.primary.Name(), "fallback", fallback.Name())
+		fbResult, fbErr := fallback.Fetch(ctx, url)
 		if fbErr != nil {
 			// Fallback failed; return the primary result (even if sparse).
 			c.logger.Debug("fallback fetch also failed", "url", url, "error", fbErr)

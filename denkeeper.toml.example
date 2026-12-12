@@ -326,6 +326,7 @@ format = "text"
 # respect_agents_txt = false       # Check agents.txt before fetching
 # allow_private    = false         # Open RFC1918, CGNAT (100.64/10) and ULA ranges
 # allow_loopback   = false         # Open 127.0.0.0/8, ::1, localhost (Denkeeper's own API lives here)
+# allowed_private_hosts = []       # Open private addresses for these only, e.g. ["nas.lan", "10.0.0.20", "10.0.5.0/28"]
 # allowed_domains  = []            # Non-empty: only these hosts, e.g. ["example.com", "*.example.org"]
 # blocked_domains  = []            # Always refused; wins over allowed_domains
 

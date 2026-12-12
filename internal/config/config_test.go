@@ -3328,6 +3328,29 @@ blocked_domains = ["evil.example.com"]
 	}
 }
 
+func TestParse_WebFetchAllowedPrivateHosts(t *testing.T) {
+	cfg, err := Parse([]byte(baseConfig + `
+[web.fetch]
+allowed_private_hosts = ["nas.lan", "10.0.0.20", "10.0.5.0/28"]
+`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := cfg.Web.Fetch.AllowedPrivateHosts; len(got) != 3 || got[0] != "nas.lan" {
+		t.Errorf("allowed_private_hosts = %v", got)
+	}
+}
+
+// Each entry would open more than one named private host, or nothing.
+func TestValidate_WebFetchAllowedPrivateHosts_Rejected(t *testing.T) {
+	for _, e := range []string{"*.lan", "127.0.0.1", "0.0.0.0/0", "169.254.169.254", "nas.lan:5000", "nas_lan", ""} {
+		_, err := Parse([]byte(baseConfig + "\n[web.fetch]\nallowed_private_hosts = ['" + e + "']\n"))
+		if err == nil || !strings.Contains(err.Error(), "web.fetch.allowed_private_hosts") || !strings.Contains(err.Error(), strconv.Quote(e)) {
+			t.Errorf("entry %q: err = %v, want a rejection naming the key and entry", e, err)
+		}
+	}
+}
+
 func assertWebFetchDomainRejected(t *testing.T, key, entry string) {
 	t.Helper()
 	// TOML literal string, so entries with backslashes reach the validator as-is.

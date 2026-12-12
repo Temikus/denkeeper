@@ -730,6 +730,26 @@ func TestWarnWebFetchOptIns_WarnsOnceWhenOptInOn(t *testing.T) {
 	}
 }
 
+func TestWarnWebFetchOptIns_NamesPrivateHosts(t *testing.T) {
+	var buf bytes.Buffer
+	cfg, err := config.Parse([]byte("[web.fetch]\nallowed_private_hosts = [\"nas.lan\"]\n"))
+	if err != nil {
+		t.Fatalf("parse config: %v", err)
+	}
+	warnWebFetchOptIns(cfg.Web, slog.New(slog.NewTextHandler(&buf, nil)))
+	if strings.Count(buf.String(), "level=WARN") != 1 || !strings.Contains(buf.String(), "allowed_private_hosts=[nas.lan]") {
+		t.Errorf("want one Warn naming the private hosts, got: %s", buf.String())
+	}
+}
+
+func TestReload_WebFetchPrivateHostsChanged_Warns(t *testing.T) {
+	out := reloadWebFetchLog(t,
+		"[web.fetch]\nallowed_private_hosts = [\"nas.lan\"]\n",
+		"[web.fetch]\nallowed_private_hosts = [\"nas.lan\", \"10.0.0.20\"]\n")
+	assertOneReloadPolicyWarn(t, out,
+		"allowed_private_hosts=\"[nas.lan 10.0.0.20]\"", "was_allowed_private_hosts=[nas.lan]")
+}
+
 // reloadWebFetchLog loads before, reloads after, and returns what the reload
 // logged.
 func reloadWebFetchLog(t *testing.T, before, after string) string {
