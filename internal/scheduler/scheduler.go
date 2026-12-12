@@ -338,15 +338,18 @@ func (s *Scheduler) Pause() {
 // enabled entries after a Pause. Resume is idempotent — calling it while
 // not paused is a no-op.
 func (s *Scheduler) Resume() {
+	// s.mu is held across the flip so a RegisterAndStart lands wholly before
+	// it (Resume starts the entry) or after it (it starts itself), never both.
+	s.mu.Lock()
 	s.pausedMu.Lock()
 	if !s.paused {
 		s.pausedMu.Unlock()
+		s.mu.Unlock()
 		return
 	}
 	s.paused = false
 	s.pausedMu.Unlock()
 
-	s.mu.Lock()
 	active := 0
 	for _, e := range s.entries {
 		entryCtx, entryCancel := context.WithCancel(s.ctx) // #nosec G118
