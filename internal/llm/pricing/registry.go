@@ -12,6 +12,13 @@ type ModelPrice struct {
 	CachedInputPerMTok float64 // cost per million cached input tokens; 0 means same as InputPerMTok
 }
 
+// PromptTier replaces a model's price for prompts longer than Threshold
+// tokens, counting input plus cached input.
+type PromptTier struct {
+	Threshold int
+	Price     ModelPrice
+}
+
 // Registry maps model names/prefixes to their pricing.
 type Registry struct {
 	exact             map[string]ModelPrice
@@ -23,6 +30,7 @@ type Registry struct {
 type prefixEntry struct {
 	prefix string
 	price  ModelPrice
+	tier   *PromptTier
 }
 
 // New creates a Registry pre-loaded with bundled defaults.
@@ -49,15 +57,24 @@ func (r *Registry) Register(model string, price ModelPrice) {
 }
 
 // RegisterPrefix adds a prefix-match model price. Longer prefixes take
-// priority. Duplicate prefixes are overwritten.
+// priority. Duplicate prefixes are overwritten, including any tier.
 func (r *Registry) RegisterPrefix(prefix string, price ModelPrice) {
+	r.registerPrefix(prefixEntry{prefix: prefix, price: price})
+}
+
+// RegisterPrefixTier adds a prefix-match model price with a long-prompt tier.
+func (r *Registry) RegisterPrefixTier(prefix string, price ModelPrice, tier PromptTier) {
+	r.registerPrefix(prefixEntry{prefix: prefix, price: price, tier: &tier})
+}
+
+func (r *Registry) registerPrefix(entry prefixEntry) {
 	for i, e := range r.prefixes {
-		if e.prefix == prefix {
-			r.prefixes[i].price = price
+		if e.prefix == entry.prefix {
+			r.prefixes[i] = entry
 			return
 		}
 	}
-	r.prefixes = append(r.prefixes, prefixEntry{prefix: prefix, price: price})
+	r.prefixes = append(r.prefixes, entry)
 	sort.Slice(r.prefixes, func(i, j int) bool {
 		return len(r.prefixes[i].prefix) > len(r.prefixes[j].prefix)
 	})
@@ -108,14 +125,22 @@ func (r *Registry) LookupForProvider(provider, model string) (ModelPrice, bool) 
 	return r.Lookup(model)
 }
 
-// Lookup returns the pricing for a model. Exact match is tried first,
-// then longest prefix match.
+// Lookup returns the pricing for a model, ignoring long-prompt tiers.
+// Exact match is tried first, then longest prefix match.
 func (r *Registry) Lookup(model string) (ModelPrice, bool) {
+	return r.priceFor(model, 0)
+}
+
+// priceFor is Lookup for a prompt of promptTokens tokens (input + cached).
+func (r *Registry) priceFor(model string, promptTokens int) (ModelPrice, bool) {
 	if p, ok := r.exact[model]; ok {
 		return p, true
 	}
 	for _, e := range r.prefixes {
 		if strings.HasPrefix(model, e.prefix) {
+			if e.tier != nil && promptTokens > e.tier.Threshold {
+				return e.tier.Price, true
+			}
 			return e.price, true
 		}
 	}
@@ -136,17 +161,19 @@ func (r *Registry) Cost(providerName, model string, input, output, cachedInput, 
 		return providerCost, "provider"
 	}
 
+	prompt := input + cachedInput
+
 	// Provider sub-registry lookup.
 	if providerName != "" {
 		if sub, ok := r.providerOverrides[providerName]; ok {
-			if p, found := sub.Lookup(model); found {
+			if p, found := sub.priceFor(model, prompt); found {
 				return computeCost(p, input, output, cachedInput, cacheWrite), "registry"
 			}
 		}
 	}
 
 	// Global registry lookup.
-	if p, ok := r.Lookup(model); ok {
+	if p, ok := r.priceFor(model, prompt); ok {
 		return computeCost(p, input, output, cachedInput, cacheWrite), "registry"
 	}
 
