@@ -129,7 +129,8 @@
         allow_insecure_base_url: allowInsecure || undefined,
       }
       if (existing.includes(name)) {
-        await api.updateLLMProvider(name, fields)
+        // An explicit false clears an opt-out the replaced provider had.
+        await api.updateLLMProvider(name, { ...fields, allow_insecure_base_url: allowInsecure })
         if (draft.setDefault) await api.updateLLMConfig({ default_provider: name })
       } else {
         const res = await api.createLLMProvider({ name, type: draft.type, ...fields })

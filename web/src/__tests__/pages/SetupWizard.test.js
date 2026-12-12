@@ -350,6 +350,8 @@ describe('SetupWizard', () => {
 
   test('a provider name already in use must be confirmed before its key is replaced', async () => {
     server.use(http.get('/api/v1/llm/providers', () => HttpResponse.json({ providers: [{ name: 'anthropic', type: 'anthropic' }], default_provider: 'anthropic' })))
+    const patches = record('patch', '/api/v1/llm/providers/:name', () => HttpResponse.json({ status: 'updated' }))
+    record('patch', '/api/v1/llm/config', () => HttpResponse.json({ status: 'updated' }))
     render(SetupWizard)
     await headingIs("Let's set up")
     await fireEvent.click(continueBtn())
@@ -362,6 +364,11 @@ describe('SetupWizard', () => {
     expect(continueBtn()).toBeDisabled()
     await fireEvent.click(screen.getByTestId('wizard-provider-replace'))
     expect(continueBtn()).not.toBeDisabled()
+
+    // Replacing sends an explicit false, so an old plain-http opt-out is cleared.
+    await fireEvent.click(continueBtn())
+    await headingIs('Create an agent')
+    expect(patches[0]).toMatchObject({ api_key: 'sk-ant-good', allow_insecure_base_url: false })
   })
 
   test('Enter in the model picker does not submit the step', async () => {

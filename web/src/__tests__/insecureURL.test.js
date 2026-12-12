@@ -7,6 +7,7 @@ describe('isInsecureBaseURL', () => {
       'http://192.168.1.10:8000/v1',
       'http://localhost.example.com', // starts with localhost, is not loopback
       'http://127.1:8000', // the server does not treat shorthand as loopback
+      'http://127.1/127.0.0.1', // the written-out form in the path does not count
     ]) {
       expect(isInsecureBaseURL(u), u).toBe(true)
     }
