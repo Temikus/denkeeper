@@ -52,7 +52,18 @@ type dryRunInput struct {
 	// Args are the optional arguments appended after the command in "command"
 	// mode. Ignored in the other modes.
 	Args string `json:"args"`
+	// Tools is "suppress" (default: tools not known read-only return a
+	// marker) or "live" (every call runs for real, through the agent's tier
+	// and approval chain; a call that would need a human is denied).
+	// Conversation, memory and delivery stay suppressed either way.
+	Tools string `json:"tools" enums:"suppress,live"`
 }
+
+// Dry-run tool modes.
+const (
+	toolsSuppress = "suppress"
+	toolsLive     = "live"
+)
 
 // Skill invocation modes.
 const (
@@ -75,8 +86,9 @@ type dryRunToolCall struct {
 	Error      string `json:"error,omitempty"`
 }
 
-// dryRunTranscript is what both endpoints return: everything the turn did,
-// with nothing having been sent, written, or remembered.
+// dryRunTranscript is what both endpoints return: everything the turn did.
+// Nothing is sent, remembered or stored as conversation; tools write only when
+// Tools is "live".
 type dryRunTranscript struct {
 	Agent          string    `json:"agent"`
 	ConversationID string    `json:"conversation_id"`
@@ -101,6 +113,8 @@ type dryRunTranscript struct {
 	// Mode reports how the turn was invoked, so a transcript records which of
 	// a skill's entry points it actually exercised.
 	Mode string `json:"mode,omitempty"`
+	// Tools is the tool mode the turn ran under: "suppress" or "live".
+	Tools string `json:"tools"`
 	// ScheduledBy names the schedule a "schedule" preview stood in for. Empty
 	// when the caller asked for a scheduled run of a skill nothing schedules,
 	// which is a hypothetical rather than a rehearsal.
@@ -136,6 +150,13 @@ func parseDryRunInput(r *http.Request) (dryRunInput, time.Time, error) {
 	var input dryRunInput
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil && err.Error() != "EOF" {
 		return input, time.Time{}, fmt.Errorf("invalid JSON: %w", err)
+	}
+	switch input.Tools {
+	case "":
+		input.Tools = toolsSuppress
+	case toolsSuppress, toolsLive:
+	default:
+		return input, time.Time{}, fmt.Errorf("invalid tools: must be %q or %q", toolsSuppress, toolsLive)
 	}
 	if input.AsOf == "" {
 		return input, time.Now(), nil
@@ -254,13 +275,14 @@ func (s *Server) evalAuditMode() string {
 // emitDryRunAudit records that a preview happened. This is the coarse anchor
 // on top of the per-round events: it survives the "summary" opt-down, and it
 // is the one event that says *who* asked for the preview and on what.
-func (s *Server) emitDryRunAudit(r *http.Request, agentName, target, convID string, asOf time.Time, result *agent.TurnResult, runErr error) {
+func (s *Server) emitDryRunAudit(r *http.Request, agentName, target string, policy agent.ExecPolicy, result *agent.TurnResult, runErr error) {
 	if s.deps.Auditor == nil {
 		return
 	}
 	detail := map[string]any{
 		"target": target,
-		"as_of":  asOf.Format(time.RFC3339),
+		"as_of":  policy.AsOf.Format(time.RFC3339),
+		"tools":  toolsMode(policy),
 	}
 	if result != nil && result.RequestedModel != "" {
 		detail["model_override"] = result.RequestedModel
@@ -285,14 +307,21 @@ func (s *Server) emitDryRunAudit(r *http.Request, agentName, target, convID stri
 		Detail:         string(body),
 		Status:         status,
 		Source:         string(agent.ExecDryRun),
-		ConversationID: convID,
+		ConversationID: policy.ConvID,
 	})
+}
+
+func toolsMode(policy agent.ExecPolicy) string {
+	if policy.LiveTools {
+		return toolsLive
+	}
+	return toolsSuppress
 }
 
 // runDryRun executes the turn and writes the transcript or the error.
 func (s *Server) runDryRun(w http.ResponseWriter, r *http.Request, e *agent.Engine, msg adapter.IncomingMessage, policy agent.ExecPolicy, target, mode, scheduledBy string) {
 	result, err := e.DryRun(r.Context(), msg, policy)
-	s.emitDryRunAudit(r, e.Name(), target, policy.ConvID, policy.AsOf, result, err)
+	s.emitDryRunAudit(r, e.Name(), target, policy, result, err)
 	if err != nil {
 		s.logger.Warn("dry run failed", "agent", e.Name(), "target", target, "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("dry run failed: %v", err)})
@@ -302,21 +331,22 @@ func (s *Server) runDryRun(w http.ResponseWriter, r *http.Request, e *agent.Engi
 		"rounds", result.Rounds, "suppressed", len(result.ToolCalls), "cost", result.CostUSD)
 	transcript := buildTranscript(e.Name(), result)
 	transcript.Mode = mode
+	transcript.Tools = toolsMode(policy)
 	transcript.ScheduledBy = scheduledBy
 	writeJSON(w, http.StatusOK, transcript)
 }
 
 // handleDryRunSchedule godoc
 // @Summary Preview what a schedule would do
-// @Description Runs the schedule's message through its agent under a dry-run execution policy: the real persona, skills and read-only tools apply, but every write is suppressed and nothing is persisted, sent to an adapter, or remembered. Returns the full transcript with suppressed calls marked. Costs real tokens.
+// @Description Runs the schedule's message through its agent under a dry-run execution policy: the real persona, skills and read-only tools apply, but every write is suppressed and nothing is persisted, sent to an adapter, or remembered. With tools=live every tool call runs for real through the agent's tier and approval chain (a call that needs a human is denied), so writes have real side effects; conversation, memory and delivery stay suppressed. Returns the full transcript with suppressed calls marked. Costs real tokens.
 // @Tags schedules
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param name path string true "Schedule name"
-// @Param body body dryRunInput false "Optional as_of (RFC3339) to pin the clock and model to override the agent's model"
+// @Param body body dryRunInput false "Optional as_of (RFC3339) to pin the clock, model to override the agent's model, and tools (suppress|live)"
 // @Success 200 {object} dryRunTranscript "Dry-run transcript"
-// @Failure 400 {object} map[string]string "Invalid JSON, invalid as_of, or unknown model"
+// @Failure 400 {object} map[string]string "Invalid JSON, invalid as_of, invalid tools, or unknown model"
 // @Failure 404 {object} map[string]string "Schedule or agent not found"
 // @Failure 500 {object} map[string]string "Dry run failed"
 // @Failure 503 {object} map[string]string "Schedule management not available, or emergency stop (panic) active"
@@ -382,21 +412,22 @@ func (s *Server) handleDryRunSchedule(w http.ResponseWriter, r *http.Request) {
 		AsOf:      asOf,
 		Model:     input.Model,
 		AuditMode: s.evalAuditMode(),
+		LiveTools: input.Tools == toolsLive,
 	}, "schedule "+name, modeSchedule, entry.Name)
 }
 
 // handleDryRunSkill godoc
 // @Summary Preview what a skill would do for a given message
-// @Description Previews a skill under a dry-run execution policy, invoked the way it actually fires. 'schedule' injects the scheduler's fire-time header and names the skill (no user message), using the schedule that fires it when one exists; 'command' sends its command: trigger so trigger matching is exercised; 'message' sends an ordinary chat turn. Omitting mode infers it: a command: trigger means 'command', a schedule naming the skill means 'schedule', and a skill with neither is ambient and previewed as 'message'. Real persona and read-only tools apply; every write is suppressed and nothing is persisted, sent, or remembered. Costs real tokens.
+// @Description Previews a skill under a dry-run execution policy, invoked the way it actually fires. 'schedule' injects the scheduler's fire-time header and names the skill (no user message), using the schedule that fires it when one exists; 'command' sends its command: trigger so trigger matching is exercised; 'message' sends an ordinary chat turn. Omitting mode infers it: a command: trigger means 'command', a schedule naming the skill means 'schedule', and a skill with neither is ambient and previewed as 'message'. Real persona and read-only tools apply; every write is suppressed and nothing is persisted, sent, or remembered. With tools=live every tool call runs for real through the agent's tier and approval chain (a call that needs a human is denied); conversation, memory and delivery stay suppressed. Costs real tokens.
 // @Tags skills
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param agent path string true "Agent name"
 // @Param name path string true "Skill name"
-// @Param body body dryRunInput true "Invocation: mode (schedule|command|message), plus message or args for the mode that needs one, and optional as_of (RFC3339) / model override. Omitting mode infers it from the skill's triggers and from whether a schedule names it."
+// @Param body body dryRunInput true "Invocation: mode (schedule|command|message), plus message or args for the mode that needs one, and optional as_of (RFC3339) / model override / tools (suppress|live). Omitting mode infers it from the skill's triggers and from whether a schedule names it."
 // @Success 200 {object} dryRunTranscript "Dry-run transcript"
-// @Failure 400 {object} map[string]string "Invalid JSON, invalid mode, missing message, no command trigger, invalid as_of, or unknown model"
+// @Failure 400 {object} map[string]string "Invalid JSON, invalid mode, missing message, no command trigger, invalid as_of, invalid tools, or unknown model"
 // @Failure 404 {object} map[string]string "Agent or skill not found"
 // @Failure 500 {object} map[string]string "Dry run failed"
 // @Failure 503 {object} map[string]string "Emergency stop (panic) is active"
@@ -452,6 +483,7 @@ func (s *Server) handleDryRunSkill(w http.ResponseWriter, r *http.Request) {
 		AsOf:      asOf,
 		Model:     input.Model,
 		AuditMode: s.evalAuditMode(),
+		LiveTools: input.Tools == toolsLive,
 	}, "skill "+agentName+"/"+skillName, mode, scheduledBy)
 }
 

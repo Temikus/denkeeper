@@ -6282,7 +6282,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Runs the schedule's message through its agent under a dry-run execution policy: the real persona, skills and read-only tools apply, but every write is suppressed and nothing is persisted, sent to an adapter, or remembered. Returns the full transcript with suppressed calls marked. Costs real tokens.",
+                "description": "Runs the schedule's message through its agent under a dry-run execution policy: the real persona, skills and read-only tools apply, but every write is suppressed and nothing is persisted, sent to an adapter, or remembered. With tools=live every tool call runs for real through the agent's tier and approval chain (a call that needs a human is denied), so writes have real side effects; conversation, memory and delivery stay suppressed. Returns the full transcript with suppressed calls marked. Costs real tokens.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6302,7 +6302,7 @@
                         "required": true
                     },
                     {
-                        "description": "Optional as_of (RFC3339) to pin the clock and model to override the agent's model",
+                        "description": "Optional as_of (RFC3339) to pin the clock, model to override the agent's model, and tools (suppress|live)",
                         "name": "body",
                         "in": "body",
                         "schema": {
@@ -6318,7 +6318,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid JSON, invalid as_of, or unknown model",
+                        "description": "Invalid JSON, invalid as_of, invalid tools, or unknown model",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -7641,7 +7641,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Previews a skill under a dry-run execution policy, invoked the way it actually fires. 'schedule' injects the scheduler's fire-time header and names the skill (no user message), using the schedule that fires it when one exists; 'command' sends its command: trigger so trigger matching is exercised; 'message' sends an ordinary chat turn. Omitting mode infers it: a command: trigger means 'command', a schedule naming the skill means 'schedule', and a skill with neither is ambient and previewed as 'message'. Real persona and read-only tools apply; every write is suppressed and nothing is persisted, sent, or remembered. Costs real tokens.",
+                "description": "Previews a skill under a dry-run execution policy, invoked the way it actually fires. 'schedule' injects the scheduler's fire-time header and names the skill (no user message), using the schedule that fires it when one exists; 'command' sends its command: trigger so trigger matching is exercised; 'message' sends an ordinary chat turn. Omitting mode infers it: a command: trigger means 'command', a schedule naming the skill means 'schedule', and a skill with neither is ambient and previewed as 'message'. Real persona and read-only tools apply; every write is suppressed and nothing is persisted, sent, or remembered. With tools=live every tool call runs for real through the agent's tier and approval chain (a call that needs a human is denied); conversation, memory and delivery stay suppressed. Costs real tokens.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7668,7 +7668,7 @@
                         "required": true
                     },
                     {
-                        "description": "Invocation: mode (schedule|command|message), plus message or args for the mode that needs one, and optional as_of (RFC3339) / model override. Omitting mode infers it from the skill's triggers and from whether a schedule names it.",
+                        "description": "Invocation: mode (schedule|command|message), plus message or args for the mode that needs one, and optional as_of (RFC3339) / model override / tools (suppress|live). Omitting mode infers it from the skill's triggers and from whether a schedule names it.",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -7685,7 +7685,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid JSON, invalid mode, missing message, no command trigger, invalid as_of, or unknown model",
+                        "description": "Invalid JSON, invalid mode, missing message, no command trigger, invalid as_of, invalid tools, or unknown model",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -11498,6 +11498,14 @@
                 "model": {
                     "description": "Model runs this preview against a model other than the agent's live one.\nEmpty uses the live model. The override applies to this request only and\nchanges nothing about the agent. Checked against what the agent's\nprovider advertises when that list is available — see\nvalidateModelOverride, which rejects only a name the provider is known\nnot to have.",
                     "type": "string"
+                },
+                "tools": {
+                    "description": "Tools is \"suppress\" (default: tools not known read-only return a\nmarker) or \"live\" (every call runs for real, through the agent's tier\nand approval chain; a call that would need a human is denied).\nConversation, memory and delivery stay suppressed either way.",
+                    "type": "string",
+                    "enum": [
+                        "suppress",
+                        "live"
+                    ]
                 }
             }
         },
@@ -11607,6 +11615,10 @@
                     "items": {
                         "$ref": "#/definitions/internal_api.dryRunToolCall"
                     }
+                },
+                "tools": {
+                    "description": "Tools is the tool mode the turn ran under: \"suppress\" or \"live\".",
+                    "type": "string"
                 }
             }
         },

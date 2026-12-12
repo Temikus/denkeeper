@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Temikus/denkeeper/internal/adapter"
+	"github.com/Temikus/denkeeper/internal/approval"
 	"github.com/Temikus/denkeeper/internal/config"
 	"github.com/Temikus/denkeeper/internal/llm"
 	"github.com/Temikus/denkeeper/internal/security"
@@ -503,6 +504,97 @@ func TestDryRun_SupervisedTierSkipsApproval(t *testing.T) {
 	}
 	if result.Response != "done" {
 		t.Errorf("Response = %q, want done", result.Response)
+	}
+}
+
+func liveToolsPolicy() ExecPolicy {
+	p := dryRunPolicy()
+	p.LiveTools = true
+	return p
+}
+
+func TestDryRun_LiveToolsExecutesWrites(t *testing.T) {
+	e, _, _, writes := newPolicyTestEngine(t, []*llm.ChatResponse{
+		toolCallResponse("c1", "write_thing", `{"value":"x"}`),
+		{Content: "done", FinishReason: "stop", Model: "test-model"},
+	}, "autonomous")
+
+	result, err := e.DryRun(context.Background(), adapter.IncomingMessage{Text: "go"}, liveToolsPolicy())
+	if err != nil {
+		t.Fatalf("DryRun: %v", err)
+	}
+	if got := writes.Load(); got != 1 {
+		t.Errorf("write_thing executed %d times, want 1", got)
+	}
+	if got := result.ToolCalls[0].Outcome; got != "ok" {
+		t.Errorf("write outcome = %q, want ok", got)
+	}
+	if got := result.ToolCalls[0].Result; got != "wrote x" {
+		t.Errorf("write result = %q, want the tool's real output", got)
+	}
+}
+
+// A live call goes through the supervised chain exactly as a live turn would:
+// an auto-approved write runs, and a call that would need a human (here the
+// read, which has no rule) is denied, because a preview cannot ask one.
+func TestDryRun_LiveToolsSupervisedUsesApprovalChain(t *testing.T) {
+	e, _, reads, writes := newPolicyTestEngine(t, []*llm.ChatResponse{
+		toolCallResponse("c1", "write_thing", `{"value":"x"}`),
+		toolCallResponse("c2", "read_thing", `{"value":"y"}`),
+		{Content: "done", FinishReason: "stop", Model: "test-model"},
+	}, "supervised")
+	approvalStore, err := approval.NewInMemoryStore()
+	if err != nil {
+		t.Fatalf("creating approval store: %v", err)
+	}
+	t.Cleanup(func() { _ = approvalStore.Close() })
+	mgr := approval.NewManager(approvalStore, testLogger())
+	mgr.SetConfigRules(context.Background(), map[string][]string{"pamela": {"write_thing"}})
+	e.approvals = mgr
+
+	result, err := e.DryRun(context.Background(), adapter.IncomingMessage{Text: "go"}, liveToolsPolicy())
+	if err != nil {
+		t.Fatalf("DryRun: %v", err)
+	}
+	if got := writes.Load(); got != 1 {
+		t.Errorf("auto-approved write_thing executed %d times, want 1", got)
+	}
+	if got := reads.Load(); got != 0 {
+		t.Errorf("read_thing executed %d times, want 0: it has no rule and no human can approve it", got)
+	}
+	if got := result.ToolCalls[1].Outcome; got != outcomeDenied {
+		t.Errorf("read outcome = %q, want %q", got, outcomeDenied)
+	}
+	if !strings.Contains(result.ToolCalls[1].Result, "a preview cannot ask one") {
+		t.Errorf("denied result = %q, want the preview-specific reason", result.ToolCalls[1].Result)
+	}
+	pending, err := approvalStore.List(context.Background(), approval.StatusPending)
+	if err != nil {
+		t.Fatalf("ListPending: %v", err)
+	}
+	if len(pending) != 0 {
+		t.Errorf("preview left %d pending approvals, want 0", len(pending))
+	}
+}
+
+func TestEval_IgnoresLiveTools(t *testing.T) {
+	e, _, _, writes := newPolicyTestEngine(t, []*llm.ChatResponse{
+		toolCallResponse("c1", "write_thing", `{"value":"x"}`),
+		{Content: "done", FinishReason: "stop", Model: "test-model"},
+	}, "autonomous")
+
+	policy := liveToolsPolicy()
+	policy.Kind = ExecEval
+	policy.ConvID = "eval:r:t:0:v"
+	result, err := e.DryRun(context.Background(), adapter.IncomingMessage{Text: "go"}, policy)
+	if err != nil {
+		t.Fatalf("DryRun: %v", err)
+	}
+	if got := writes.Load(); got != 0 {
+		t.Errorf("write_thing executed %d times in an eval, want 0", got)
+	}
+	if got := result.ToolCalls[0].Outcome; got != outcomeSuppressed {
+		t.Errorf("eval write outcome = %q, want %q", got, outcomeSuppressed)
 	}
 }
 

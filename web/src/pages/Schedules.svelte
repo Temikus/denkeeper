@@ -391,7 +391,7 @@
                   {/if}
                 </div>
                 {#if previewName === s.name}
-                  <DryRunPanel run={(model) => api.dryRunSchedule(s.name, model ? { model } : {})}
+                  <DryRunPanel run={(model, opts) => api.dryRunSchedule(s.name, { ...(model ? { model } : {}), ...opts })}
                     liveModel={modelByAgent.get(s.agent || 'default') || ''}
                     onclose={() => previewName = null} />
                 {/if}
@@ -443,9 +443,9 @@
                   <td class="actions">
                     <button class="icon-btn" class:active={previewName === s.name}
                       onclick={() => togglePreview(s.name)}
-                      aria-label="Test {s.name} without side effects"
+                      aria-label="Preview {s.name}"
                       aria-expanded={previewName === s.name}
-                      title="Test now — preview with writes suppressed">
+                      title="Test now — preview a run, with writes suppressed unless you opt in">
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 3 19 12 5 21 5 3"/></svg>
                     </button>
                     <button class="icon-btn" onclick={() => openEdit(s)} aria-label="Edit {s.name}" title="Edit">
@@ -459,7 +459,7 @@
                 {#if previewName === s.name}
                   <tr class="preview-row">
                     <td colspan="7">
-                      <DryRunPanel run={(model) => api.dryRunSchedule(s.name, model ? { model } : {})}
+                      <DryRunPanel run={(model, opts) => api.dryRunSchedule(s.name, { ...(model ? { model } : {}), ...opts })}
                         liveModel={modelByAgent.get(s.agent || 'default') || ''}
                         onclose={() => previewName = null} />
                     </td>

@@ -9,7 +9,8 @@
   // a comparison. That empty slot *is* the mode switch — there is no toggle to
   // be in the wrong state of, and the common single-model case keeps the width.
   //
-  // `run(model)` performs one dry run and resolves to a transcript.
+  // `run(model, opts)` performs one dry run and resolves to a transcript.
+  // `opts.tools` is 'live' when the operator opted into real tool calls.
   let { run, liveModel = '', onclose = undefined } = $props()
 
   let models = $state([])
@@ -23,6 +24,7 @@
   let primary = $state(null)
   let candidate = $state(null)
   let hasRun = $state(false)
+  let liveTools = $state(false)
 
   const comparing = $derived(!!compareModel)
   // Split from the moment the primary lands, so its column never reflows when
@@ -52,13 +54,28 @@
 
   function choose(slot, id) {
     if (slot === 'primary') primaryModel = id
-    else compareModel = id
+    else {
+      compareModel = id
+      // The second run would see the first run's writes, so a compare is
+      // never live.
+      liveTools = false
+    }
     picking = null
     // A model change invalidates whatever is on screen — showing a stale
     // transcript under a new model name would be a lie.
     primary = null
     candidate = null
     candidateError = ''
+    hasRun = false
+  }
+
+  // Like a model change: a transcript from the other tool mode is stale.
+  function toggleLive(e) {
+    liveTools = e.currentTarget.checked
+    primary = null
+    candidate = null
+    candidateError = ''
+    error = ''
     hasRun = false
   }
 
@@ -77,7 +94,7 @@
     candidate = null
     hasRun = true
     try {
-      primary = await run(primaryModel)
+      primary = await run(primaryModel, liveTools ? { tools: 'live' } : {})
     } catch (e) {
       error = e.message
       loading = false
@@ -197,13 +214,27 @@
     {/if}
   </div>
 
-  <div class="notice">
+  <div class="notice" class:live={liveTools}>
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
       <circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.4" />
       <path d="M8 5v3.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
       <circle cx="8" cy="11" r="0.9" fill="currentColor" />
     </svg>
-    <span>Preview only: nothing was sent, written, or remembered.</span>
+    <span class="notice-text" data-testid="dry-run-notice">
+      {#if liveTools}
+        Tools run for real: every call the agent makes has its real side effects. Calls that need your approval are denied. The conversation is not saved, sent, or remembered.
+      {:else}
+        Preview only: nothing was sent, written, or remembered.
+      {/if}
+    </span>
+    <label class="live-toggle" class:disabled={comparing}>
+      <input type="checkbox" checked={liveTools} onchange={toggleLive}
+        disabled={comparing || loading} aria-describedby={comparing ? 'live-tools-hint' : undefined} />
+      Run tools for real
+    </label>
+    {#if comparing}
+      <span class="hint live-hint" id="live-tools-hint">Off while comparing: the second model would see the first one's changes.</span>
+    {/if}
   </div>
 
   {#if error}
@@ -347,7 +378,16 @@
     border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
     font-size: 13px; line-height: 20px; color: var(--text);
   }
+  .notice { flex-wrap: wrap; }
   .notice svg { flex-shrink: 0; margin-top: 2px; color: var(--warn); }
+  .notice.live { background: color-mix(in srgb, var(--danger) 10%, transparent); }
+  .notice.live svg { color: var(--danger); }
+  .notice-text { flex: 1; min-width: 200px; }
+  .live-toggle { display: flex; align-items: center; gap: 6px; flex-shrink: 0; font-size: 13px; cursor: pointer; }
+  .live-toggle input { width: 16px; height: 16px; margin: 0; }
+  .live-toggle.disabled { color: var(--text-muted); cursor: not-allowed; }
+  /* Own line under the text, aligned past the icon (16px + 10px gap). */
+  .live-hint { flex-basis: 100%; padding-left: 26px; }
 
   .state { display: flex; align-items: center; gap: 10px; padding: 20px 16px; font-size: 13px; color: var(--text-muted); }
   .error-state { color: var(--danger); }

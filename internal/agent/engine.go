@@ -2676,10 +2676,10 @@ func (e *Engine) executeToolRounds(ctx context.Context, convID string, perms *se
 // cost limit is reached, or a transport error occurs (returned as err with the
 // partial outcome for persistence).
 func (e *Engine) runToolLoop(ctx context.Context, convID string, perms *security.PermissionEngine, resp *llm.ChatResponse, llmMessages []llm.Message, run turnRun, onEvent ChatEventFunc, totalUsage *llm.TokenUsage, totalCost *float64) (toolLoopOutcome, error) {
-	// A policy turn never enters the approval chain: suppressed calls execute
-	// nothing to approve, and the calls that do run are read-only by definition
-	// of the idempotency allowlist.
-	supervised := perms.Tier() == "supervised" && e.approvals != nil && !run.policy.active()
+	// A suppressing policy turn skips the approval chain: suppressed calls
+	// execute nothing, and the calls that run are read-only. A live-tools dry
+	// run goes through it like a live turn.
+	supervised := perms.Tier() == "supervised" && e.approvals != nil && !run.policy.skipsApproval()
 	parentSpan := trace.SpanFromContext(ctx)
 	out := toolLoopOutcome{llmMessages: llmMessages}
 	var accumulatedContent strings.Builder
@@ -3358,10 +3358,11 @@ func (e *Engine) cachedToolCallResult(ctx context.Context, tc llm.ToolCall, roun
 // The permission tier's grant is checked by executeToolCallDeduped, its only
 // caller; a call arriving here is one the tier allows.
 func (e *Engine) executeToolCall(ctx context.Context, tc llm.ToolCall, round int, convID string, supervised bool, run turnRun, onEvent ChatEventFunc) (string, ToolCallRecord, bool) {
-	// An execution policy splits tools by the existing idempotency signal:
+	// An execution policy splits tools by the read-only classification:
 	// read-only calls run for real so the model sees a truthful world, and
 	// everything else — including every unknown tool — is suppressed before it
-	// can reach the approval chain or the tool manager.
+	// can reach the approval chain or the tool manager. A live-tools dry run
+	// suppresses nothing.
 	if run.policy.suppresses(tc.Function.Name, e.readOnlyCheck()) {
 		result, record := e.suppressToolCall(ctx, tc, round, convID, onEvent)
 		return result, record, false
@@ -3386,6 +3387,7 @@ func (e *Engine) executeToolCall(ctx context.Context, tc llm.ToolCall, round int
 		record.Success = false
 		record.Outcome = outcome.outcome
 		record.ErrorMsg = outcome.outcome
+		record.Result = outcome.denyText
 		return outcome.denyText, record, false
 	}
 
@@ -3793,6 +3795,10 @@ func (e *Engine) requestToolApproval(ctx context.Context, tc llm.ToolCall, round
 	if onEvent == nil {
 		e.logger.Warn("tool approval denied: no event handler wired — approval cannot be surfaced to an operator",
 			"tool", tc.Function.Name, "round", round, "conversation", convID)
+		if run.policy.active() {
+			return approvalUnanswered("Tool call denied: it needs an operator's approval, and a preview cannot ask one. " +
+				"A live run would wait for approval here.")
+		}
 		return approvalUnanswered("Tool call denied — no adapter is connected to surface the approval dialog. " +
 			"Ensure the session is routed through an adapter (Telegram, Discord, web) or use autonomous permission tier for unattended sessions.")
 	}

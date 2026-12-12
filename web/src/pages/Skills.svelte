@@ -291,7 +291,7 @@
             <td class="actions">
               <button class="btn-sm" onclick={() => togglePreview(s)}
                 aria-expanded={previewKey === skillKey(s)}
-                title="Preview this skill with writes suppressed">Dry run</button>
+                title="Preview this skill, with writes suppressed unless you opt in">Dry run</button>
               <button class="btn-sm" onclick={() => testSkill(s, cmd)} disabled={!cmd} title={cmd ? `Send /${cmd} in chat` : 'No command trigger'}>Test</button>
               <button class="btn-sm" onclick={() => openEdit(s)}>Edit</button>
               <button class="btn-sm danger" onclick={() => { confirmDelete = { agent: s.agent, name: s.name } }}>Delete</button>
@@ -304,8 +304,8 @@
                 {#key previewRunKey}
                   {#if previewRunKey && previewInvocation}
                     <DryRunPanel
-                      run={(model) => api.dryRunSkill(s.agent, s.name,
-                        model ? { ...previewInvocation, model } : previewInvocation)}
+                      run={(model, opts) => api.dryRunSkill(s.agent, s.name,
+                        { ...previewInvocation, ...(model ? { model } : {}), ...opts })}
                       liveModel={agents.find(a => a.name === s.agent)?.llm_model || ''}
                       onclose={() => { previewKey = null; previewRunKey = null }} />
                   {/if}
