@@ -29,8 +29,21 @@ install_mise() {
 
 install_tools() {
   mise trust "$repo_root/.mise.toml"
-  mise install
+  local tools
+  mapfile -t tools < <(mise ls --current --json | jq -r 'keys[] | select(startswith("go:") | not)')
+  mise install "${tools[@]}"
   mise reshim
+}
+
+# go: tools compile from source, so they build alongside the project. gosec and
+# govulncheck (~55s cold) are skipped: only `just scan` uses them, and its
+# `mise x` installs them on first use.
+install_go_tools() {
+  local tools
+  mapfile -t tools < <(mise ls --current --json | jq -r 'keys[] | select(startswith("go:"))' | grep -vxF \
+    -e 'go:github.com/securego/gosec/v2/cmd/gosec' \
+    -e 'go:golang.org/x/vuln/cmd/govulncheck')
+  mise install "${tools[@]}"
 }
 
 # Non-interactive login shells (Amp, supervised services) need mise's shims.
@@ -62,80 +75,35 @@ warm_go_cache() {
   go build ./...
 }
 
-# Paper Desktop (paper.design) for the orb Desktop. Unpacked into $HOME, not
-# apt-installed: only /home/user survives into the orb, and the root overlay
-# is rebuilt after setup. Its linked libs ship with the desktop base image.
-# Delete ~/.local/opt/Paper to force a reinstall of the latest release.
-install_paper() {
-  local app="$HOME/.local/opt/Paper"
-  if [[ ! -x "$app/paper-desktop" ]]; then
-    # Stage on the same filesystem so the final mv is an atomic rename; a
-    # cross-fs copy killed midway would leave a partial app the guard accepts.
-    mkdir -p "$HOME/.local/opt" "$HOME/.local/share/applications" "$HOME/.local/share/icons"
-    local tmp
-    tmp="$(mktemp -d "$HOME/.local/opt/.paper.XXXXXX")"
-    curl -fsSL -o "$tmp/paper.deb" https://download.paper.design/linux/deb/x64
-    dpkg-deb -x "$tmp/paper.deb" "$tmp/root"
-    rm -rf "$app"
-    mv "$tmp/root/opt/Paper" "$app"
-    cp -r "$tmp/root/usr/share/icons/hicolor" "$HOME/.local/share/icons/"
-    # Debian 12's xdg-open (xdg-utils 1.1.3) splits Exec= on spaces and ignores
-    # quotes, so the packaged `/bin/sh -c '…' _ %U` entry breaks the paper://
-    # sign-in callback. Point the entry at the unquoted launcher below.
-    sed "s|^Exec=.*|Exec=$HOME/.local/bin/paper-desktop %U|" \
-      "$tmp/root/usr/share/applications/paper-desktop.desktop" \
-      >"$HOME/.local/share/applications/paper-desktop.desktop"
-    rm -rf "$tmp"
-  fi
-
-  # Native Wayland window; the orb has no GPU.
-  mkdir -p "$HOME/.local/bin"
-  cat >"$HOME/.local/bin/paper-desktop" <<EOF
-#!/usr/bin/env bash
-flags=(--ozone-platform-hint=auto --enable-features=WaylandWindowDecorations --disable-gpu)
-unshare -Ur true 2>/dev/null || flags+=(--no-sandbox)
-exec "$app/paper-desktop" "\${flags[@]}" "\$@"
-EOF
-  chmod +x "$HOME/.local/bin/paper-desktop"
-
-  # xdg-utils may be absent while setup runs, so write the handler directly.
+# Paper now runs as a remote MCP server. Older snapshots still carry the local
+# Desktop install and its stdio `paper` MCP entry; remove both. Delete this
+# step once those snapshots are gone.
+remove_paper_desktop() {
+  rm -rf "$HOME/.local/opt/Paper" "$HOME/.paper" "$HOME/.local/bin/paper-desktop" \
+    "$HOME/.local/share/applications/paper-desktop.desktop"
   local mime="$HOME/.config/mimeapps.list"
-  if ! grep -Fqx 'x-scheme-handler/paper=paper-desktop.desktop' "$mime" 2>/dev/null; then
-    mkdir -p "$HOME/.config"
-    [[ -s "$mime" && -n "$(tail -c1 "$mime")" ]] && echo >>"$mime"
-    grep -Fqx '[Default Applications]' "$mime" 2>/dev/null || echo '[Default Applications]' >>"$mime"
-    sed -i '/^\[Default Applications\]$/a x-scheme-handler/paper=paper-desktop.desktop' "$mime"
-  fi
-}
-
-# Paper MCP for Amp: the stdio relay (`paper mcp`) talks to the open Desktop
-# file. Desktop installs the CLI to ~/.paper/bin on first launch; copy it now so
-# the server works before then.
-install_paper_mcp() {
-  local cli="$HOME/.paper/bin/paper"
-  if [[ ! -x "$cli" ]]; then
-    mkdir -p "$(dirname "$cli")"
-    cp "$HOME/.local/opt/Paper/resources/app.asar.unpacked/dist/cli-bin/linux-x64/paper" "$cli"
-  fi
+  [[ -f "$mime" ]] && sed -i '/^x-scheme-handler\/paper=paper-desktop\.desktop$/d' "$mime"
 
   local settings="$HOME/.config/amp/settings.json"
-  mkdir -p "$(dirname "$settings")"
-  [[ -s "$settings" ]] || echo '{}' >"$settings"
-  if ! jq --arg cli "$cli" '."amp.mcpServers".paper = {command: $cli, args: ["mcp"]}' \
-    "$settings" >"$settings.tmp"; then
-    rm -f "$settings.tmp"
-    echo "warning: $settings is not plain JSON; add the paper MCP server by hand" >&2
-    return 0
+  local cli="$HOME/.paper/bin/paper"
+  if jq -e --arg cli "$cli" '."amp.mcpServers".paper.command == $cli' "$settings" >/dev/null 2>&1; then
+    jq 'del(."amp.mcpServers".paper)' "$settings" >"$settings.tmp"
+    mv "$settings.tmp" "$settings"
   fi
-  mv "$settings.tmp" "$settings"
 }
 
 step "install mise" install_mise
 step "install pinned tools" install_tools
 step "persist PATH" persist_path
+# Background jobs inherit errexit; `wait` returns their status, so a failure
+# still fails setup.
+step "go: tools" install_go_tools &
+go_tools=$!
 step "go mod download" go_deps
 step "web UI deps + build" web_ui
 step "warm Go build cache" warm_go_cache
-step "Paper Desktop" install_paper
-step "Paper MCP" install_paper_mcp
+wait "$go_tools"
+# Reshim only after the foreground steps stop running tools through shims.
+mise reshim
+step "remove Paper Desktop" remove_paper_desktop
 echo "setup complete"
