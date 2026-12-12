@@ -43,8 +43,8 @@ func TestSkillCreate_ScheduleTrigger_Rejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
-	if !res.IsError {
-		t.Fatalf("expected rejection, got: %s", toolResultText(res))
+	if !res.IsError || !strings.Contains(toolResultText(res), "schedule's skill") {
+		t.Fatalf("expected the schedule-trigger refusal, got: %s", toolResultText(res))
 	}
 	if _, statErr := os.Stat(filepath.Join(dir, "review.md")); !os.IsNotExist(statErr) {
 		t.Errorf("rejected skill was written to disk (stat err = %v)", statErr)
@@ -91,8 +91,8 @@ func TestSkillUpdate_NewScheduleTrigger_Rejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("handler error: %v", err)
 	}
-	if !res.IsError {
-		t.Fatalf("expected rejection, got: %s", toolResultText(res))
+	if !res.IsError || !strings.Contains(toolResultText(res), "schedule's skill") {
+		t.Fatalf("expected the schedule-trigger refusal, got: %s", toolResultText(res))
 	}
 }
 

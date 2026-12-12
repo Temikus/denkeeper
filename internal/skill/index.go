@@ -59,7 +59,7 @@ func BuildIndexSection(skills []Skill, schedules map[string][]string) string {
 	full := make([]string, len(listed))
 	short := make([]string, len(listed))
 	for i, s := range listed {
-		ambient := len(s.ParsedTriggers) == 0 && !isScheduled(schedules, s.Name)
+		ambient := isAmbient(s, schedules)
 		full[i] = indexLine(s, schedules[s.Name], ambient, true)
 		short[i] = indexLine(s, schedules[s.Name], ambient, false)
 	}

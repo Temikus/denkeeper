@@ -86,6 +86,9 @@ func TestUpdateSkill_NewScheduleTrigger_Rejected(t *testing.T) {
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusBadRequest, rec.Body.String())
 	}
+	if !strings.Contains(rec.Body.String(), "schedule's skill") {
+		t.Errorf("error should point at the schedule: %s", rec.Body.String())
+	}
 }
 
 func TestUpdateSkill_BodyChangedVersionKept_Warns(t *testing.T) {

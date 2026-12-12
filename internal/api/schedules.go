@@ -318,8 +318,10 @@ func (s *Server) handleDeleteSchedule(w http.ResponseWriter, r *http.Request) {
 	var warning string
 	if entry, ok := s.deps.Scheduler.GetEntry(name); ok {
 		var getSkill func(string) (skill.Skill, bool)
-		if e := s.deps.Dispatcher.Agent(entry.Agent); e != nil {
-			getSkill = e.GetSkill
+		if s.deps.Dispatcher != nil {
+			if e := s.deps.Dispatcher.Agent(entry.Agent); e != nil {
+				getSkill = e.GetSkill
+			}
 		}
 		warning = configmcp.UnscheduleWarning(s.scheduleLookup(), entry, getSkill)
 	}

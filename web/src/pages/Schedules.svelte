@@ -188,6 +188,7 @@
   async function saveSchedule() {
     saving = true
     error = ''
+    deleteWarning = ''
     try {
       const tags = formTags.trim() ? formTags.split(',').map(t => t.trim()).filter(Boolean) : []
       const channel = resolvedChannel()

@@ -55,8 +55,8 @@ metadata:
 - Both forms use the same keys: `name`, `description`, `version`, `triggers`, `requires.tools`, `max_tool_rounds` and `max_output_tokens`. Denkeeper ignores other keys, such as `license` and `metadata` above, but keeps them when the skill is edited.
 - A skill keeps the form it was written in. New skills are written as TOML.
 - Anchors, aliases, merge keys, explicit tags (such as `!!binary`) and duplicate keys are refused. So is a TOML multi-line string with a line that is exactly `+++`, since the frontmatter ends at the first such line. A refused file is skipped, and the server log has a warning that names the file and the reason, with the line where there is one.
-- Every top-level `.md` file in a skills directory, and every `SKILL.md` one folder down, loads as a skill when it starts with `---` or `+++` and has a `name` key. Check a downloaded skill's triggers before copying it in: one with no triggers is ambient, so its body goes into every prompt while the tools it lists under `requires.tools` are available.
-- A skill with no `triggers` is ambient in either form, so its body goes into every prompt, except while a tool it lists under `requires.tools` is unavailable. Most skills.sh skills have no triggers: add a `command:` trigger to use one only on demand.
+- Every top-level `.md` file in a skills directory, and every `SKILL.md` one folder down, loads as a skill when it starts with `---` or `+++` and has a `name` key. Check a downloaded skill's triggers before copying it in: one with no triggers that no schedule names is ambient, so its body goes into every prompt while the tools it lists under `requires.tools` are available.
+- A skill with no `triggers` that no schedule names is ambient in either form, so its body goes into every prompt, except while a tool it lists under `requires.tools` is unavailable. Most skills.sh skills have no triggers: add a `command:` trigger to use one only on demand.
 
 ### What an edit keeps
 
@@ -73,7 +73,7 @@ Skills are activated by triggers:
 
 - **`command:name`** — activated when the user's message starts with `/name` or `!name` (case-insensitive), on any adapter or channel — Telegram, Discord, the web dashboard, or the REST chat API
 - **A schedule** — a `[[schedules]]` entry whose `skill` names the skill runs it at the schedule's time
-- **Ambient** — a skill with no triggers that no schedule names is included in the system prompt on every turn
+- **Ambient** — a skill with no triggers that none of its agent's schedules names (paused ones included) is included in the system prompt on every turn
 
 {{< callout context="danger" >}}
 The schedule names its skill; the skill does not name its schedule. A skill with no triggers that any schedule names, even a paused one, runs only when that schedule fires. Remove its last schedule and it becomes ambient. Skills do not carry `schedule:` triggers: a write that adds one is refused, and any edit removes the ones an older skill still has, with a warning. A skill's `scheduled_by` (REST, `skill_get`, `skill_list`) lists the schedules that run it.

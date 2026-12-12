@@ -75,7 +75,7 @@ triggers:
 ...
 ```
 
-The fields are the same. Keys Denkeeper does not read are kept when the skill is edited, and the skill stays YAML. New skills are written as TOML. A YAML skill with no `triggers` is ambient, so its body goes into every prompt, except while a tool it lists under `requires.tools` is unavailable. Some YAML features are refused; see [YAML frontmatter](/docs/concepts/skills/#yaml-frontmatter) for the rules and for what an edit keeps.
+The fields are the same. Keys Denkeeper does not read are kept when the skill is edited, and the skill stays YAML. New skills are written as TOML. A YAML skill with no `triggers` that no schedule names is ambient, so its body goes into every prompt, except while a tool it lists under `requires.tools` is unavailable. Some YAML features are refused; see [YAML frontmatter](/docs/concepts/skills/#yaml-frontmatter) for the rules and for what an edit keeps.
 
 ## Trigger types
 
@@ -110,7 +110,7 @@ The declaration also narrows the tool list sent to the model. On a turn where at
 
 - Declare **everything** the skill calls. A tool you forget is invisible for that turn, not merely undocumented.
 - A turn where no active skill declares anything advertises every tool, as before. The narrowing is opt-in per turn, the same way the field is.
-- An ambient skill (no triggers) matches every message, so a declaration on one narrows ordinary conversation too. Put `requires.tools` on command- or schedule-driven skills unless that is what you want.
+- An ambient skill (no triggers, and no schedule names it) matches every message, so a declaration on one narrows ordinary conversation too. Put `requires.tools` on command- or schedule-driven skills unless that is what you want.
 - The agent's own management tools (skills, persona, schedules, KV) are never hidden — otherwise a mistyped declaration would be unfixable from the inside.
 
 ## Agent-specific skills
