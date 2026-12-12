@@ -86,6 +86,37 @@ func validateBaseURL(raw string) string {
 	return ""
 }
 
+// validateProviderURL adds the transport rule to validateBaseURL: a key must
+// not go over plain http to a non-loopback host unless the provider opts out.
+func validateProviderURL(pc config.ProviderInstanceConfig) string {
+	if msg := validateBaseURL(pc.BaseURL); msg != "" {
+		return msg
+	}
+	if config.InsecureBaseURL(pc) {
+		return "base_url must use https when an api_key is set (localhost and loopback IPs excepted); set allow_insecure_base_url to send the key over plain http"
+	}
+	return ""
+}
+
+// validatePatchURL checks the provider as it will be after input is applied,
+// only when input changes the key, URL or opt-out, so editing other fields
+// of an existing http provider still works.
+func validatePatchURL(pc config.ProviderInstanceConfig, input *providerUpdateInput) string {
+	if input.APIKey == nil && input.BaseURL == nil && input.AllowInsecureBaseURL == nil {
+		return ""
+	}
+	if input.APIKey != nil {
+		pc.APIKey = *input.APIKey
+	}
+	if input.BaseURL != nil {
+		pc.BaseURL = *input.BaseURL
+	}
+	if input.AllowInsecureBaseURL != nil {
+		pc.AllowInsecureBaseURL = *input.AllowInsecureBaseURL
+	}
+	return validateProviderURL(pc)
+}
+
 // nullCostFields tracks which cost fields were explicitly set to null in the JSON body.
 type nullCostFields struct {
 	Soft bool
@@ -144,6 +175,7 @@ type providerInfo struct {
 	APIKeySet             bool                               `json:"api_key_set"`
 	BaseURL               string                             `json:"base_url,omitempty"`
 	Organization          string                             `json:"organization,omitempty"`
+	AllowInsecureBaseURL  bool                               `json:"allow_insecure_base_url,omitempty"`
 	Reasoning             *config.OpenRouterReasoningCfg     `json:"reasoning,omitempty"`
 	Routing               *providerRoutingCfg                `json:"routing,omitempty"`
 	CostLimitSoft         *float64                           `json:"cost_limit_soft,omitempty"`
@@ -197,13 +229,14 @@ func (s *Server) handleGetLLMProviders(w http.ResponseWriter, _ *http.Request) {
 	providers := make([]providerInfo, 0, len(cfg.Providers))
 	for _, pc := range cfg.Providers {
 		pi := providerInfo{
-			Name:            pc.Name,
-			Type:            pc.Type,
-			Enabled:         pc.APIKey != "" || pc.Type == "ollama",
-			APIKeySet:       pc.APIKey != "",
-			BaseURL:         pc.BaseURL,
-			Organization:    pc.Organization,
-			ServesDecisions: config.ServesDecisions(pc.Type),
+			Name:                 pc.Name,
+			Type:                 pc.Type,
+			Enabled:              pc.APIKey != "" || pc.Type == "ollama",
+			APIKeySet:            pc.APIKey != "",
+			BaseURL:              pc.BaseURL,
+			Organization:         pc.Organization,
+			AllowInsecureBaseURL: pc.AllowInsecureBaseURL,
+			ServesDecisions:      config.ServesDecisions(pc.Type),
 		}
 		if pc.Type == "openrouter" {
 			r := cfg.OpenRouter.Reasoning
@@ -241,10 +274,12 @@ func (s *Server) handleGetLLMProviders(w http.ResponseWriter, _ *http.Request) {
 
 // providerUpdateInput holds the mutable fields for PATCH /api/v1/llm/providers/{name}.
 type providerUpdateInput struct {
-	APIKey       *string                        `json:"api_key,omitempty"`
-	BaseURL      *string                        `json:"base_url,omitempty"`
-	Organization *string                        `json:"organization,omitempty"`
-	Reasoning    *config.OpenRouterReasoningCfg `json:"reasoning,omitempty"`
+	APIKey       *string `json:"api_key,omitempty"`
+	BaseURL      *string `json:"base_url,omitempty"`
+	Organization *string `json:"organization,omitempty"`
+	// AllowInsecureBaseURL permits plain http to a non-loopback host while a key is set.
+	AllowInsecureBaseURL *bool                          `json:"allow_insecure_base_url,omitempty"`
+	Reasoning            *config.OpenRouterReasoningCfg `json:"reasoning,omitempty"`
 	// Routing is a full replace, not a merge: a present routing object carries
 	// the complete desired state, so any field it omits is cleared (both
 	// in-memory via applyOpenRouterUpdate and in TOML via persistOpenRouterRouting).
@@ -294,11 +329,9 @@ func (s *Server) handlePatchLLMProvider(w http.ResponseWriter, r *http.Request) 
 	// Detect explicitly null cost fields (distinct from absent).
 	nullCosts := detectNullCostFields(body)
 
-	if input.BaseURL != nil {
-		if msg := validateBaseURL(*input.BaseURL); msg != "" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
-			return
-		}
+	if msg := validatePatchURL(*pc, &input); msg != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": msg})
+		return
 	}
 
 	// Organization is only valid for OpenAI-type providers.
@@ -400,6 +433,9 @@ func applyProviderFields(c *config.Config, pc *config.ProviderInstanceConfig, in
 	if input.Organization != nil {
 		pc.Organization = *input.Organization
 	}
+	if input.AllowInsecureBaseURL != nil {
+		pc.AllowInsecureBaseURL = *input.AllowInsecureBaseURL
+	}
 
 	if pc.Type == "openrouter" {
 		applyOpenRouterUpdate(c, input)
@@ -452,12 +488,14 @@ func syncLegacyProviderConfig(c *config.Config, pc *config.ProviderInstanceConfi
 	case "anthropic":
 		c.LLM.Anthropic.APIKey = pc.APIKey
 		c.LLM.Anthropic.BaseURL = pc.BaseURL
+		c.LLM.Anthropic.AllowInsecureBaseURL = pc.AllowInsecureBaseURL
 	case "openrouter":
 		c.LLM.OpenRouter.APIKey = pc.APIKey
 	case "openai":
 		c.LLM.OpenAI.APIKey = pc.APIKey
 		c.LLM.OpenAI.BaseURL = pc.BaseURL
 		c.LLM.OpenAI.Organization = pc.Organization
+		c.LLM.OpenAI.AllowInsecureBaseURL = pc.AllowInsecureBaseURL
 	case "ollama":
 		c.LLM.Ollama.BaseURL = pc.BaseURL
 	}
@@ -477,6 +515,12 @@ func (s *Server) persistLLMProvider(name string, input *providerUpdateInput, nul
 	}
 	if input.Organization != nil {
 		changes["organization"] = *input.Organization
+	}
+	if input.AllowInsecureBaseURL != nil {
+		changes["allow_insecure_base_url"] = nil
+		if *input.AllowInsecureBaseURL {
+			changes["allow_insecure_base_url"] = true
+		}
 	}
 	for k, v := range costPersistChanges(input.CostLimitSoft, input.CostLimitHard, input.DefaultRatePerKTokens, input.ModelPrices, nulls) {
 		changes[k] = v
@@ -668,6 +712,7 @@ type providerCreateInput struct {
 	APIKey                string                             `json:"api_key,omitempty"`
 	BaseURL               string                             `json:"base_url,omitempty"`
 	Organization          string                             `json:"organization,omitempty"`
+	AllowInsecureBaseURL  bool                               `json:"allow_insecure_base_url,omitempty"`
 	CostLimitSoft         *float64                           `json:"cost_limit_soft,omitempty"`
 	CostLimitHard         *float64                           `json:"cost_limit_hard,omitempty"`
 	DefaultRatePerKTokens *float64                           `json:"default_rate_per_1k_tokens,omitempty"`
@@ -722,7 +767,7 @@ func (s *Server) handleCreateLLMProvider(w http.ResponseWriter, r *http.Request)
 	// Persist to TOML — source of truth.
 	if err := config.AddLLMProviderToConfig(
 		s.deps.ConfigPath, input.Name, input.Type,
-		input.APIKey, input.BaseURL, input.Organization,
+		input.APIKey, input.BaseURL, input.Organization, input.AllowInsecureBaseURL,
 	); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{
 			"error": "persisting provider to config: " + err.Error(),
@@ -740,6 +785,7 @@ func (s *Server) handleCreateLLMProvider(w http.ResponseWriter, r *http.Request)
 			APIKey:                input.APIKey,
 			BaseURL:               input.BaseURL,
 			Organization:          input.Organization,
+			AllowInsecureBaseURL:  input.AllowInsecureBaseURL,
 			CostLimitSoft:         input.CostLimitSoft,
 			CostLimitHard:         input.CostLimitHard,
 			DefaultRatePerKTokens: input.DefaultRatePerKTokens,
@@ -780,7 +826,9 @@ func validateProviderCreate(input *providerCreateInput, snap *config.Config) (in
 	if snap.LLM.HasProvider(input.Name) {
 		return http.StatusConflict, "provider already exists: " + input.Name
 	}
-	if msg := validateBaseURL(input.BaseURL); msg != "" {
+	if msg := validateProviderURL(config.ProviderInstanceConfig{
+		APIKey: input.APIKey, BaseURL: input.BaseURL, AllowInsecureBaseURL: input.AllowInsecureBaseURL,
+	}); msg != "" {
 		return http.StatusBadRequest, msg
 	}
 	if input.Organization != "" && input.Type != "openai" {

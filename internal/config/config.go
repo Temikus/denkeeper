@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/netip"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1201,6 +1202,9 @@ type ProviderInstanceConfig struct {
 	APIKey       string `toml:"api_key"      json:"-"`
 	BaseURL      string `toml:"base_url"     json:"base_url,omitempty"`
 	Organization string `toml:"organization" json:"organization,omitempty"` // openai-specific
+	// AllowInsecureBaseURL lets a keyed provider use plain http to a non-loopback
+	// host, such as a LAN vLLM or LiteLLM server. See InsecureBaseURL.
+	AllowInsecureBaseURL bool `toml:"allow_insecure_base_url" json:"allow_insecure_base_url,omitempty"`
 
 	CostLimitSoft         *float64                    `toml:"cost_limit_soft"            json:"cost_limit_soft,omitempty"`
 	CostLimitHard         *float64                    `toml:"cost_limit_hard"            json:"cost_limit_hard,omitempty"`
@@ -1233,6 +1237,8 @@ type AnthropicConfig struct {
 	APIKey string `toml:"api_key"`
 	// BaseURL overrides the default API endpoint. Useful for Bedrock/Vertex proxies.
 	BaseURL string `toml:"base_url"`
+	// AllowInsecureBaseURL: see ProviderInstanceConfig.
+	AllowInsecureBaseURL bool `toml:"allow_insecure_base_url"`
 }
 
 // OpenAIConfig configures the OpenAI-compatible LLM provider.
@@ -1244,6 +1250,8 @@ type OpenAIConfig struct {
 	BaseURL string `toml:"base_url"`
 	// Organization is the optional OpenAI organization ID.
 	Organization string `toml:"organization"`
+	// AllowInsecureBaseURL: see ProviderInstanceConfig.
+	AllowInsecureBaseURL bool `toml:"allow_insecure_base_url"`
 }
 
 // FallbackConfig defines a single fallback rule for the LLM router.
@@ -1475,6 +1483,7 @@ func Parse(data []byte) (*Config, error) {
 	if err := validate(cfg); err != nil {
 		return nil, err
 	}
+	warnInsecureBaseURLs(cfg)
 
 	return cfg, nil
 }
@@ -1578,16 +1587,17 @@ func migrateCostsToProviders(cfg *Config, userSetSoft bool, softVal float64, use
 // if no [[llm.providers]] entry with the same name already exists. This allows users
 // to migrate incrementally from the old single-slot syntax to the new array syntax.
 func synthesizeLegacyProviders(cfg *Config) {
-	add := func(name, typ, apiKey, baseURL, org string) {
+	add := func(name, typ, apiKey, baseURL, org string, allowInsecure bool) {
 		if cfg.LLM.HasProvider(name) {
 			return
 		}
 		cfg.LLM.Providers = append(cfg.LLM.Providers, ProviderInstanceConfig{
-			Name:         name,
-			Type:         typ,
-			APIKey:       apiKey,
-			BaseURL:      baseURL,
-			Organization: org,
+			Name:                 name,
+			Type:                 typ,
+			APIKey:               apiKey,
+			BaseURL:              baseURL,
+			Organization:         org,
+			AllowInsecureBaseURL: allowInsecure,
 		})
 	}
 
@@ -1596,16 +1606,16 @@ func synthesizeLegacyProviders(cfg *Config) {
 	// api_key" error rather than "provider not found". The key check happens in
 	// validateProviderAPIKeys.
 	if cfg.LLM.Anthropic.APIKey != "" || IsProviderReferenced(cfg, "anthropic") {
-		add("anthropic", "anthropic", cfg.LLM.Anthropic.APIKey, cfg.LLM.Anthropic.BaseURL, "")
+		add("anthropic", "anthropic", cfg.LLM.Anthropic.APIKey, cfg.LLM.Anthropic.BaseURL, "", cfg.LLM.Anthropic.AllowInsecureBaseURL)
 	}
 	if cfg.LLM.OpenRouter.APIKey != "" || IsProviderReferenced(cfg, "openrouter") {
-		add("openrouter", "openrouter", cfg.LLM.OpenRouter.APIKey, "", "")
+		add("openrouter", "openrouter", cfg.LLM.OpenRouter.APIKey, "", "", false)
 	}
 	if cfg.LLM.OpenAI.APIKey != "" || IsProviderReferenced(cfg, "openai") {
-		add("openai", "openai", cfg.LLM.OpenAI.APIKey, cfg.LLM.OpenAI.BaseURL, cfg.LLM.OpenAI.Organization)
+		add("openai", "openai", cfg.LLM.OpenAI.APIKey, cfg.LLM.OpenAI.BaseURL, cfg.LLM.OpenAI.Organization, cfg.LLM.OpenAI.AllowInsecureBaseURL)
 	}
 	if cfg.LLM.Ollama.BaseURL != "" || IsProviderReferenced(cfg, "ollama") {
-		add("ollama", "ollama", "", cfg.LLM.Ollama.BaseURL, "")
+		add("ollama", "ollama", "", cfg.LLM.Ollama.BaseURL, "", false)
 	}
 }
 
@@ -2584,6 +2594,40 @@ func ValidResourceName(name string) bool {
 // providerNeedsAPIKey reports whether the given provider type requires an API key.
 func providerNeedsAPIKey(typ string) bool {
 	return typ != "ollama"
+}
+
+// InsecureBaseURL reports whether p sends its API key without TLS to a host
+// other than exactly localhost, 127.0.0.0/8 or ::1, and has not opted out.
+// Stricter than netguard: *.localhost and trailing-dot names do not count.
+// A URL without a host is left to the API's shape check or the HTTP client.
+func InsecureBaseURL(p ProviderInstanceConfig) bool {
+	if p.APIKey == "" || p.BaseURL == "" || p.AllowInsecureBaseURL {
+		return false
+	}
+	u, err := url.Parse(p.BaseURL)
+	if err != nil || u.Host == "" || strings.EqualFold(u.Scheme, "https") {
+		return false
+	}
+	host := u.Hostname()
+	if strings.EqualFold(host, "localhost") {
+		return false
+	}
+	addr, err := netip.ParseAddr(host)
+	return err != nil || !addr.IsLoopback()
+}
+
+// warnInsecureBaseURLs logs keyed providers that would send their key in
+// cleartext. It warns rather than fails so an upgrade never stops a running
+// install; the API rejects the same URLs on create, patch and test.
+func warnInsecureBaseURLs(cfg *Config) {
+	for _, p := range cfg.LLM.Providers {
+		if InsecureBaseURL(p) {
+			// Log the host only: userinfo or a query string may carry credentials.
+			u, _ := url.Parse(p.BaseURL)
+			slog.Warn("provider sends its API key over plain http; use https or set allow_insecure_base_url = true",
+				"provider", p.Name, "host", u.Host)
+		}
+	}
 }
 
 // validateProviderInstances checks provider names, types, and required fields.
