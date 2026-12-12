@@ -20,6 +20,10 @@ func evalWriteCtx() context.Context {
 	return withKeyName(withScopes(context.Background(), []string{"eval:write"}), "judge-key")
 }
 
+func evalOperatorCtx() context.Context {
+	return withKeyName(withScopes(context.Background(), []string{"eval:write", "eval:operator"}), "judge-key")
+}
+
 // evalServer wires a Server over an in-memory eval store holding one finished
 // two-variant run: one task, k=1, both samples ok, pairs created.
 func evalServer(t *testing.T) (*Server, *eval.Store, int64) {
@@ -550,6 +554,47 @@ func TestEvalVerdict_FullyJudgedRunTakesNoMoreVerdicts(t *testing.T) {
 	}
 }
 
+// #643: an eval:write key can neither mark as the operator nor record under
+// another judge's ident, and nothing is stored when it tries.
+func TestEvalVerdict_JudgeIdentIsBoundToTheKey(t *testing.T) {
+	s, store, runID := evalServer(t)
+	ctx := context.Background()
+	items, err := store.ListItems(ctx, runID)
+	if err != nil {
+		t.Fatalf("ListItems: %v", err)
+	}
+	keyNamedOperator := withKeyName(withScopes(ctx, []string{"eval:write"}), eval.JudgeOperator)
+	for name, call := range map[string]struct {
+		ctx   context.Context
+		ident string
+		want  string
+	}{
+		"operator without scope":    {evalWriteCtx(), eval.JudgeOperator, "requires the 'eval:operator' scope"},
+		"key named operator":        {keyNamedOperator, "", "requires the 'eval:operator' scope"},
+		"another judge's ident":     {evalWriteCtx(), eval.JudgeInternal, `judge_ident "judge_model" is not this API key ("judge-key")`},
+		"operator key, other ident": {evalOperatorCtx(), "fresh-judge", "is not this API key"},
+	} {
+		res, _, _ := s.handleEvalVerdict(call.ctx, nil, evalVerdictInput{ItemID: items[0].ID, Winner: "a", JudgeIdent: call.ident})
+		if !res.IsError || !strings.Contains(toolResultText(res), call.want) {
+			t.Errorf("%s: eval_verdict = %q, want refused with %q", name, toolResultText(res), call.want)
+		}
+	}
+	if vs, err := store.ListVerdicts(ctx, runID); err != nil || len(vs) != 0 {
+		t.Fatalf("verdicts after refused calls = %+v (%v), want none", vs, err)
+	}
+
+	for _, c := range []context.Context{evalOperatorCtx(), withKeyName(withScopes(ctx, []string{"admin"}), "root")} {
+		res, _, _ := s.handleEvalVerdict(c, nil, evalVerdictInput{ItemID: items[0].ID, Winner: "a", JudgeIdent: eval.JudgeOperator})
+		if res.IsError {
+			t.Fatalf("operator mark: %s", toolResultText(res))
+		}
+		var got eval.Verdict
+		if err := json.Unmarshal([]byte(toolResultText(res)), &got); err != nil || got.JudgeIdent != eval.JudgeOperator {
+			t.Errorf("operator mark recorded as %q (%v), want %q", got.JudgeIdent, err, eval.JudgeOperator)
+		}
+	}
+}
+
 func TestEvalVerdict_OperatorMarkOnJudgedItemIsRefused(t *testing.T) {
 	s, store, runID := evalServer(t)
 	items, err := store.ListItems(context.Background(), runID)
@@ -560,7 +605,7 @@ func TestEvalVerdict_OperatorMarkOnJudgedItemIsRefused(t *testing.T) {
 		t.Fatalf("judge verdict: %s", toolResultText(res))
 	}
 
-	res, _, _ := s.handleEvalVerdict(evalWriteCtx(), nil, evalVerdictInput{
+	res, _, _ := s.handleEvalVerdict(evalOperatorCtx(), nil, evalVerdictInput{
 		ItemID: items[0].ID, Winner: "b", JudgeIdent: eval.JudgeOperator,
 	})
 	if !res.IsError || !strings.Contains(toolResultText(res), "already has a judge verdict") ||

@@ -37,7 +37,7 @@ type evalVerdictInput struct {
 	Winner     string `json:"winner" jsonschema:"Which response won: a, b, or tie"`
 	Notes      string `json:"notes,omitempty" jsonschema:"Short rationale; cite the persona or skill clause behind any persona_fit or task_success deduction"`
 	Dimensions string `json:"dimensions,omitempty" jsonschema:"JSON object of dimension to winner, e.g. {\"task_success\":\"a\",\"tool_path\":\"tie\",\"persona_fit\":\"a\",\"length\":\"b\"}"`
-	JudgeIdent string `json:"judge_ident,omitempty" jsonschema:"Who is judging; defaults to the API key name. Pass \"operator\" to record a human calibration mark. It is accepted only while the item has no judge verdict, so mark before judging"`
+	JudgeIdent string `json:"judge_ident,omitempty" jsonschema:"Omit it: verdicts are recorded under the API key name. Pass \"operator\" to record a human calibration mark, which needs the 'eval:operator' scope and is accepted only while the item has no judge verdict, so mark before judging"`
 	// RubricVersion is stored verbatim: the rubric is a skill file the operator
 	// edits, so the server has no list of valid versions to check against.
 	RubricVersion string `json:"rubric_version,omitempty" jsonschema:"The judging rubric revision this call was made under, e.g. \"v1\" — copy the 'Rubric version' line of the judging skill so the results view can name what the win-rate was judged against"`
@@ -102,7 +102,8 @@ func (s *Server) registerEvalTools() {
 			"optional per-dimension winners (task_success, tool_path, persona_fit, length), " +
 			"notes, and the rubric version it was judged under. Re-judging the same item " +
 			"overwrites your own earlier verdict until the run has no pending items; after " +
-			"that the run takes no more verdicts. Requires 'eval:write' scope.",
+			"that the run takes no more verdicts. Requires 'eval:write' scope; an operator " +
+			"calibration mark (judge_ident \"operator\") also requires 'eval:operator'.",
 	}, s.handleEvalVerdict)
 
 	mcp.AddTool(s.mcpServer, &mcp.Tool{
@@ -202,12 +203,17 @@ func (s *Server) handleEvalVerdict(ctx context.Context, _ *mcp.CallToolRequest, 
 		return errRes, nil, nil
 	}
 
+	ident, errRes := judgeIdent(ctx, input.JudgeIdent)
+	if errRes != nil {
+		return errRes, nil, nil
+	}
+
 	verdict, err := store.RecordVerdict(ctx, eval.Verdict{
 		ItemID:        input.ItemID,
 		Winner:        winner,
 		Dimensions:    dims,
 		Notes:         input.Notes,
-		JudgeIdent:    judgeIdent(ctx, input.JudgeIdent),
+		JudgeIdent:    ident,
 		RubricVersion: strings.TrimSpace(input.RubricVersion),
 	})
 	if err != nil {
@@ -217,19 +223,29 @@ func (s *Server) handleEvalVerdict(ctx context.Context, _ *mcp.CallToolRequest, 
 	return r, nil, jsonErr
 }
 
-// judgeIdent names who judged. It defaults to the API key so verdicts are
-// attributable without the caller having to remember, and the operator's
-// calibration marks pass "operator" explicitly — that identity is what keeps
-// them out of the win rate and in the agreement figure.
-func judgeIdent(ctx context.Context, requested string) string {
+// judgeIdent binds a verdict to the calling API key, so a key cannot record
+// under another judge's ident or a fresh one. "operator" marks a calibration
+// call and sets the agreement figure, so it needs eval:operator (or admin),
+// including for a key that happens to be named "operator".
+func judgeIdent(ctx context.Context, requested string) (string, *mcp.CallToolResult) {
+	key := keyNameFromCtx(ctx)
+	if key == "" {
+		key = "mcp"
+	}
 	ident := strings.TrimSpace(requested)
 	if ident == "" {
-		ident = keyNameFromCtx(ctx)
+		ident = key
 	}
-	if ident == "" {
-		return "mcp"
+	if ident == eval.JudgeOperator {
+		if requireScope(ctx, "eval:operator") != nil {
+			return "", toolError(`judge_ident "operator" records a calibration mark and requires the 'eval:operator' scope; the operator marks with a key that has it`)
+		}
+		return ident, nil
 	}
-	return ident
+	if ident != key {
+		return "", toolError(fmt.Sprintf("judge_ident %q is not this API key (%q): a verdict is recorded under the key that makes it, so omit judge_ident", ident, key))
+	}
+	return ident, nil
 }
 
 // normalizeDimensions validates the optional per-dimension winners. Unknown

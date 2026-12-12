@@ -33,6 +33,7 @@ var Valid = map[string]struct{}{
 	"channels:write":  {},
 	"eval:read":       {},
 	"eval:write":      {},
+	"eval:operator":   {},
 	"tasks:read":      {},
 	"tasks:write":     {},
 	"health":          {},

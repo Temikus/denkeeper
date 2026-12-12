@@ -27,7 +27,7 @@
     'approvals:read', 'approvals:write',
     'browser:read', 'browser:write',
     'costs:read',
-    'eval:read', 'eval:write',
+    'eval:read', 'eval:write', 'eval:operator',
     'tasks:read', 'tasks:write',
     'kv:read', 'kv:write',
     'schedules:read', 'schedules:write',
@@ -52,7 +52,7 @@
     { name: 'KV Store', desc: 'Agent key-value storage', levels: ['none', 'read', 'readwrite'], scopes: { read: ['kv:read'], readwrite: ['kv:read', 'kv:write'] } },
     { name: 'Channels', desc: 'View and manage channels', levels: ['none', 'read', 'readwrite'], scopes: { read: ['channels:read'], readwrite: ['channels:read', 'channels:write'] } },
     { name: 'Audit Log', desc: 'View audit trail', levels: ['none', 'read'], scopes: { read: ['audit:read'] } },
-    { name: 'Evals', desc: 'Test sets and comparison runs', levels: ['none', 'read', 'readwrite'], scopes: { read: ['eval:read'], readwrite: ['eval:read', 'eval:write'] } },
+    { name: 'Evals', desc: 'Test sets and comparison runs', levels: ['none', 'read', 'readwrite', 'operator'], scopes: { read: ['eval:read'], readwrite: ['eval:read', 'eval:write'], operator: ['eval:read', 'eval:write', 'eval:operator'] } },
     { name: 'Tasks', desc: 'Tasks agents and you hand to each other', levels: ['none', 'read', 'readwrite'], scopes: { read: ['tasks:read'], readwrite: ['tasks:read', 'tasks:write'] } },
   ]
 
@@ -105,6 +105,7 @@
     if (level === 'read') return 'Read'
     if (level === 'readwrite') return 'Read & Write'
     if (level === 'full') return 'Full'
+    if (level === 'operator') return 'Operator'
     return level
   }
 
@@ -552,6 +553,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
     padding: 12px 16px;
   }
   .resource-row:not(:last-child) { border-bottom: 1px solid var(--border); }
@@ -561,6 +564,7 @@
 
   .segment-control {
     display: flex;
+    flex-wrap: wrap;
     background: var(--bg);
     border-radius: var(--radius);
     padding: 2px;
