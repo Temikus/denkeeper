@@ -5,6 +5,7 @@
   import ModelSelector from '../components/ModelSelector.svelte'
   import DecisionModels from '../components/DecisionModels.svelte'
   import { currentQuery } from '../router.js'
+  import { isInsecureBaseURL } from '../insecureURL.js'
 
   let data = $state(null)
   let loading = $state(true)
@@ -103,6 +104,7 @@
       api_key: '',
       base_url: p?.base_url || '',
       organization: p?.organization || '',
+      allow_insecure_base_url: !!p?.allow_insecure_base_url,
       reasoning_enabled: !!(p?.reasoning?.enabled),
       reasoning_effort: p?.reasoning?.effort || '',
       provider_sticky: p?.routing?.sticky ?? true,
@@ -136,6 +138,9 @@
       }
       if (p?.type === 'openai' && providerDraft.organization !== (p?.organization || '')) {
         patch.organization = providerDraft.organization
+      }
+      if (showEditInsecure(p) && providerDraft.allow_insecure_base_url !== !!p?.allow_insecure_base_url) {
+        patch.allow_insecure_base_url = providerDraft.allow_insecure_base_url
       }
 
       // Build reasoning patch for OpenRouter.
@@ -198,6 +203,7 @@
           if (patch.api_key) p.enabled = true
           if (patch.base_url !== undefined) p.base_url = patch.base_url
           if (patch.organization !== undefined) p.organization = patch.organization
+          if (patch.allow_insecure_base_url !== undefined) p.allow_insecure_base_url = patch.allow_insecure_base_url
           if (patch.reasoning) p.reasoning = patch.reasoning
           if (patch.routing) p.routing = patch.routing
           if (patch.cost_limit_soft !== undefined) p.cost_limit_soft = patch.cost_limit_soft
@@ -222,6 +228,14 @@
     return p.type !== 'openrouter'
   }
 
+  // The opt-out only matters for a keyed provider on a risky URL. It also
+  // shows while it is on, so it can be turned off again.
+  function showEditInsecure(p) {
+    if (!p || p.type === 'ollama' || !hasEditableBaseURL(p)) return false
+    if (p.allow_insecure_base_url) return true
+    return (p.api_key_set || !!providerDraft.api_key) && isInsecureBaseURL(providerDraft.base_url)
+  }
+
   // ---------------------------------------------------------------------------
   // Provider create
   // ---------------------------------------------------------------------------
@@ -231,6 +245,10 @@
   let formAPIKey = $state('')
   let formBaseURL = $state('')
   let formOrganization = $state('')
+  let formAllowInsecure = $state(false)
+  let showCreateInsecure = $derived(
+    formType !== 'ollama' && formType !== 'openrouter' && !!formAPIKey && isInsecureBaseURL(formBaseURL),
+  )
   let formSaving = $state(false)
   let formError = $state('')
 
@@ -243,6 +261,7 @@
     formAPIKey = ''
     formBaseURL = ''
     formOrganization = ''
+    formAllowInsecure = false
     formError = ''
     showAddForm = true
   }
@@ -273,6 +292,7 @@
       if (formAPIKey) body.api_key = formAPIKey
       if (formBaseURL) body.base_url = formBaseURL
       if (formOrganization && formType === 'openai') body.organization = formOrganization
+      if (showCreateInsecure && formAllowInsecure) body.allow_insecure_base_url = true
       const resp = await api.createLLMProvider(body)
       createNotice = resp?.restart_required ? `${name} is saved. Restart denkeeper to use it.` : ''
       createNoticeFor = createNotice ? name : ''
@@ -356,6 +376,15 @@
       <label class="form-label" for="new-provider-baseurl">Base URL</label>
       <input id="new-provider-baseurl" type="url" class="input" bind:value={formBaseURL} disabled={formSaving} placeholder={formType === 'ollama' ? 'http://localhost:11434' : 'https://api.example.com'} />
     </div>
+    {#if showCreateInsecure}
+      <div class="form-row">
+        <label class="toggle-label">
+          <input type="checkbox" bind:checked={formAllowInsecure} disabled={formSaving} data-testid="new-provider-insecure" />
+          Allow plain http
+        </label>
+        <p class="hint insecure-hint">This sends the API key unencrypted. Only use it for a server on a network you trust. Without it, saving fails.</p>
+      </div>
+    {/if}
   {/if}
   {#if formType === 'openai'}
     <div class="form-row">
@@ -445,6 +474,12 @@
               <span class="field-label">Base URL</span>
               <span class="field-value mono">{p.base_url || '(default)'}</span>
             </div>
+            {#if p.allow_insecure_base_url}
+              <div class="field-row">
+                <span class="field-label">Transport</span>
+                <span class="field-value">Plain http allowed, key sent unencrypted</span>
+              </div>
+            {/if}
           {/if}
           {#if p.type === 'openai'}
             <div class="field-row">
@@ -546,6 +581,15 @@
                 placeholder={p.type === 'ollama' ? 'http://localhost:11434' : 'https://api.example.com'}
               />
             </div>
+            {#if showEditInsecure(p)}
+              <div class="form-row">
+                <label class="toggle-label">
+                  <input type="checkbox" bind:checked={providerDraft.allow_insecure_base_url} data-testid="edit-provider-insecure-{p.name}" />
+                  Allow plain http
+                </label>
+                <p class="hint insecure-hint">This sends the API key unencrypted. Only use it for a server on a network you trust.</p>
+              </div>
+            {/if}
           {/if}
           {#if p.type === 'openai'}
             <div class="form-row">
@@ -830,6 +874,10 @@
   }
   .toggle-label input[type="checkbox"] {
     cursor: pointer;
+  }
+  /* Indent under the checkbox; .hint carries the type and colour. */
+  .insecure-hint {
+    margin: 4px 0 0 22px;
   }
   .reasoning-effort {
     display: flex;

@@ -294,6 +294,121 @@ describe('Providers page', () => {
     })
   })
 
+  test('create form offers the plain-http opt-out only for a keyed LAN http URL', async () => {
+    let postBody = null
+    server.use(
+      http.post('/api/v1/llm/providers', async ({ request }) => {
+        postBody = await request.json()
+        return HttpResponse.json({ name: 'lan', status: 'created' }, { status: 201 })
+      })
+    )
+    const { container } = render(Providers)
+    await waitFor(() => expect(screen.getByTestId('add-provider-btn')).toBeInTheDocument())
+    await fireEvent.click(screen.getByTestId('add-provider-btn'))
+    await waitFor(() => expect(screen.getByTestId('provider-name-input')).toBeInTheDocument())
+
+    await fireEvent.input(screen.getByTestId('provider-name-input'), { target: { value: 'lan' } })
+    await fireEvent.input(container.querySelector('#new-provider-baseurl'), { target: { value: 'http://192.168.1.10:8000/v1' } })
+    expect(screen.queryByTestId('new-provider-insecure')).not.toBeInTheDocument() // no key yet
+    await fireEvent.input(container.querySelector('#new-provider-apikey'), { target: { value: 'sk-x' } })
+    await fireEvent.input(container.querySelector('#new-provider-baseurl'), { target: { value: 'https://192.168.1.10:8000/v1' } })
+    expect(screen.queryByTestId('new-provider-insecure')).not.toBeInTheDocument()
+
+    await fireEvent.input(container.querySelector('#new-provider-baseurl'), { target: { value: 'http://192.168.1.10:8000/v1' } })
+    const box = await screen.findByTestId('new-provider-insecure')
+    await fireEvent.click(box)
+    await fireEvent.click(screen.getByTestId('provider-save-btn'))
+
+    await waitFor(() => expect(postBody).toMatchObject({ name: 'lan', base_url: 'http://192.168.1.10:8000/v1', allow_insecure_base_url: true }))
+  })
+
+  test('create form sends no opt-out once the URL is back on https', async () => {
+    let postBody = null
+    server.use(
+      http.post('/api/v1/llm/providers', async ({ request }) => {
+        postBody = await request.json()
+        return HttpResponse.json({ name: 'lan', status: 'created' }, { status: 201 })
+      })
+    )
+    const { container } = render(Providers)
+    await waitFor(() => expect(screen.getByTestId('add-provider-btn')).toBeInTheDocument())
+    await fireEvent.click(screen.getByTestId('add-provider-btn'))
+    await waitFor(() => expect(screen.getByTestId('provider-name-input')).toBeInTheDocument())
+
+    await fireEvent.input(screen.getByTestId('provider-name-input'), { target: { value: 'lan' } })
+    await fireEvent.input(container.querySelector('#new-provider-apikey'), { target: { value: 'sk-x' } })
+    await fireEvent.input(container.querySelector('#new-provider-baseurl'), { target: { value: 'http://192.168.1.10:8000/v1' } })
+    await fireEvent.click(await screen.findByTestId('new-provider-insecure'))
+    await fireEvent.input(container.querySelector('#new-provider-baseurl'), { target: { value: 'https://gw.example.com/v1' } })
+    await fireEvent.click(screen.getByTestId('provider-save-btn'))
+
+    await waitFor(() => expect(postBody).not.toBeNull())
+    expect(postBody.allow_insecure_base_url).toBeUndefined()
+  })
+
+  test('editing a keyed http provider patches the plain-http opt-out', async () => {
+    let patchBody = null
+    server.use(
+      http.get('/api/v1/llm/providers', () => HttpResponse.json({
+        default_provider: 'lan', default_model: '', providers: [
+          { name: 'lan', type: 'openai', enabled: true, api_key_set: true, base_url: 'http://192.168.1.10:8000/v1' },
+        ], deciders: [],
+      })),
+      http.patch('/api/v1/llm/providers/:name', async ({ request }) => {
+        patchBody = await request.json()
+        return HttpResponse.json({ status: 'updated' })
+      }),
+    )
+    render(Providers)
+    await waitFor(() => expect(screen.getByText('http://192.168.1.10:8000/v1')).toBeInTheDocument())
+    expect(screen.queryByText(/key sent unencrypted/)).not.toBeInTheDocument()
+
+    await fireEvent.click(screen.getAllByText('Edit')[1])
+    await fireEvent.click(await screen.findByTestId('edit-provider-insecure-lan'))
+    await fireEvent.click(screen.getByText('Save'))
+
+    await waitFor(() => expect(patchBody).toEqual({ allow_insecure_base_url: true }))
+    expect(await screen.findByText(/key sent unencrypted/)).toBeInTheDocument()
+  })
+
+  test('edit form pre-fills an enabled opt-out and does not re-send it unchanged', async () => {
+    let patchBody = null
+    server.use(
+      http.get('/api/v1/llm/providers', () => HttpResponse.json({
+        default_provider: 'lan', default_model: '', providers: [
+          { name: 'lan', type: 'openai', enabled: true, api_key_set: true, base_url: 'http://192.168.1.10:8000/v1', allow_insecure_base_url: true },
+        ], deciders: [],
+      })),
+      http.patch('/api/v1/llm/providers/:name', async ({ request }) => {
+        patchBody = await request.json()
+        return HttpResponse.json({ status: 'updated' })
+      }),
+    )
+    render(Providers)
+    await waitFor(() => expect(screen.getByText(/key sent unencrypted/)).toBeInTheDocument())
+    await fireEvent.click(screen.getAllByText('Edit')[1])
+    expect(await screen.findByTestId('edit-provider-insecure-lan')).toBeChecked()
+    await fireEvent.input(screen.getByLabelText('Organization'), { target: { value: 'org-1' } })
+    await fireEvent.click(screen.getByText('Save'))
+
+    await waitFor(() => expect(patchBody).toEqual({ organization: 'org-1' }))
+  })
+
+  test('edit form hides the opt-out for an https provider', async () => {
+    server.use(
+      http.get('/api/v1/llm/providers', () => HttpResponse.json({
+        default_provider: 'gw', default_model: '', providers: [
+          { name: 'gw', type: 'openai', enabled: true, api_key_set: true, base_url: 'https://gw.example.com/v1' },
+        ], deciders: [],
+      })),
+    )
+    render(Providers)
+    await waitFor(() => expect(screen.getByText('https://gw.example.com/v1')).toBeInTheDocument())
+    await fireEvent.click(screen.getAllByText('Edit')[1])
+    await waitFor(() => expect(screen.getByText('Save')).toBeInTheDocument())
+    expect(screen.queryByTestId('edit-provider-insecure-gw')).not.toBeInTheDocument()
+  })
+
   test('create provider shows error for invalid name', async () => {
     render(Providers)
     await waitFor(() => expect(screen.getByTestId('add-provider-btn')).toBeInTheDocument())
