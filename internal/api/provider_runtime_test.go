@@ -199,6 +199,11 @@ func TestCreateLLMProvider_InsecureOptOutPersists(t *testing.T) {
 	if !s.findProviderInstance("lan").AllowInsecureBaseURL {
 		t.Error("allow_insecure_base_url not set in memory")
 	}
+	rec := httptest.NewRecorder()
+	s.handleGetLLMProviders(rec, httptest.NewRequest(http.MethodGet, "/api/v1/llm/providers", nil))
+	if !strings.Contains(rec.Body.String(), `"allow_insecure_base_url":true`) {
+		t.Errorf("GET llm/providers omits the opt-out: %s", rec.Body)
+	}
 }
 
 func patchProvider(t *testing.T, s *Server, name, body string) *httptest.ResponseRecorder {
@@ -272,10 +277,12 @@ func TestPatchLLMProvider_LegacyInsecureOptOutPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range reloaded.LLM.Providers {
-		if p.Name == "openai" && !p.AllowInsecureBaseURL {
-			data, _ := os.ReadFile(path)
-			t.Errorf("opt-out lost on reload:\n%s", data)
-		}
+	p := findProviderIn(reloaded, "openai")
+	if p == nil {
+		t.Fatal("reloaded config has no openai provider")
+	}
+	if !p.AllowInsecureBaseURL {
+		data, _ := os.ReadFile(path)
+		t.Errorf("opt-out lost on reload:\n%s", data)
 	}
 }

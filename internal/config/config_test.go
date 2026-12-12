@@ -5872,6 +5872,23 @@ func TestInsecureBaseURL_KeyOverPlainHTTPToRemoteHost(t *testing.T) {
 	}
 }
 
+func providerByName(cfg *Config, name string) (ProviderInstanceConfig, bool) {
+	for _, p := range cfg.LLM.Providers {
+		if p.Name == name {
+			return p, true
+		}
+	}
+	return ProviderInstanceConfig{}, false
+}
+
+func TestInsecureBaseURL_NoHostIsNotFlagged(t *testing.T) {
+	// "localhost:8000" parses as scheme "localhost" with no host; the warning
+	// would name an empty host, so the shape check owns this case.
+	if InsecureBaseURL(ProviderInstanceConfig{APIKey: "k", BaseURL: "localhost:8000"}) {
+		t.Error("scheme-less base_url flagged as plain http")
+	}
+}
+
 func TestInsecureBaseURL_KeylessOrOptedOut(t *testing.T) {
 	lan := "http://192.168.1.10:8000/v1"
 	if InsecureBaseURL(ProviderInstanceConfig{BaseURL: lan}) {
@@ -5941,9 +5958,11 @@ allow_insecure_base_url = true
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
 	}
-	for _, p := range cfg.LLM.Providers {
-		if p.Name == "openai" && !p.AllowInsecureBaseURL {
-			t.Error("legacy [llm.openai] allow_insecure_base_url not carried to the provider instance")
-		}
+	p, ok := providerByName(cfg, "openai")
+	if !ok {
+		t.Fatal("legacy [llm.openai] produced no openai provider instance")
+	}
+	if !p.AllowInsecureBaseURL {
+		t.Error("legacy [llm.openai] allow_insecure_base_url not carried to the provider instance")
 	}
 }

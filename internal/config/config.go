@@ -2597,14 +2597,15 @@ func providerNeedsAPIKey(typ string) bool {
 }
 
 // InsecureBaseURL reports whether p sends its API key without TLS to a host
-// other than localhost, 127.0.0.0/8 or ::1, and has not opted out.
-// A URL that does not parse is left to the base_url shape check.
+// other than exactly localhost, 127.0.0.0/8 or ::1, and has not opted out.
+// Stricter than netguard: *.localhost and trailing-dot names do not count.
+// A URL without a host is left to the API's shape check or the HTTP client.
 func InsecureBaseURL(p ProviderInstanceConfig) bool {
 	if p.APIKey == "" || p.BaseURL == "" || p.AllowInsecureBaseURL {
 		return false
 	}
 	u, err := url.Parse(p.BaseURL)
-	if err != nil || strings.EqualFold(u.Scheme, "https") {
+	if err != nil || u.Host == "" || strings.EqualFold(u.Scheme, "https") {
 		return false
 	}
 	host := u.Hostname()

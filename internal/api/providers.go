@@ -175,6 +175,7 @@ type providerInfo struct {
 	APIKeySet             bool                               `json:"api_key_set"`
 	BaseURL               string                             `json:"base_url,omitempty"`
 	Organization          string                             `json:"organization,omitempty"`
+	AllowInsecureBaseURL  bool                               `json:"allow_insecure_base_url,omitempty"`
 	Reasoning             *config.OpenRouterReasoningCfg     `json:"reasoning,omitempty"`
 	Routing               *providerRoutingCfg                `json:"routing,omitempty"`
 	CostLimitSoft         *float64                           `json:"cost_limit_soft,omitempty"`
@@ -228,13 +229,14 @@ func (s *Server) handleGetLLMProviders(w http.ResponseWriter, _ *http.Request) {
 	providers := make([]providerInfo, 0, len(cfg.Providers))
 	for _, pc := range cfg.Providers {
 		pi := providerInfo{
-			Name:            pc.Name,
-			Type:            pc.Type,
-			Enabled:         pc.APIKey != "" || pc.Type == "ollama",
-			APIKeySet:       pc.APIKey != "",
-			BaseURL:         pc.BaseURL,
-			Organization:    pc.Organization,
-			ServesDecisions: config.ServesDecisions(pc.Type),
+			Name:                 pc.Name,
+			Type:                 pc.Type,
+			Enabled:              pc.APIKey != "" || pc.Type == "ollama",
+			APIKeySet:            pc.APIKey != "",
+			BaseURL:              pc.BaseURL,
+			Organization:         pc.Organization,
+			AllowInsecureBaseURL: pc.AllowInsecureBaseURL,
+			ServesDecisions:      config.ServesDecisions(pc.Type),
 		}
 		if pc.Type == "openrouter" {
 			r := cfg.OpenRouter.Reasoning

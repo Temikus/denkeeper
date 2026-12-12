@@ -12162,6 +12162,9 @@
         "internal_api.providerInfo": {
             "type": "object",
             "properties": {
+                "allow_insecure_base_url": {
+                    "type": "boolean"
+                },
                 "api_key_set": {
                     "type": "boolean"
                 },
