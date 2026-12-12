@@ -103,7 +103,8 @@ func parseAuditListOpts(q url.Values) (audit.ListOpts, error) {
 	return opts, nil
 }
 
-// queryIntMin parses an optional integer param; absent yields 0.
+// queryIntMin parses an optional integer param; absent or empty yields 0,
+// matching every other REST endpoint (#452).
 func queryIntMin(q url.Values, key string, minVal int) (int, error) {
 	v := q.Get(key)
 	if v == "" {
