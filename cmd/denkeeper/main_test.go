@@ -750,6 +750,15 @@ func TestReload_WebFetchPrivateHostsChanged_Warns(t *testing.T) {
 		"allowed_private_hosts=\"[nas.lan 10.0.0.20]\"", "was_allowed_private_hosts=[nas.lan]")
 }
 
+func TestReload_WebFetchPrivateHostsReordered_Silent(t *testing.T) {
+	out := reloadWebFetchLog(t,
+		"[web.fetch]\nallowed_private_hosts = [\"nas.lan\", \"10.0.0.20\"]\n",
+		"[web.fetch]\nallowed_private_hosts = [\"10.0.0.20\", \"nas.lan\", \"nas.lan\"]\n")
+	if strings.Contains(out, "level=WARN") {
+		t.Errorf("reordering must not warn, got: %s", out)
+	}
+}
+
 // reloadWebFetchLog loads before, reloads after, and returns what the reload
 // logged.
 func reloadWebFetchLog(t *testing.T, before, after string) string {

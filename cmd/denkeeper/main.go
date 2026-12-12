@@ -1199,12 +1199,20 @@ func warnWebFetchOptInsOnReload(prev *config.Config, next config.WebConfig, logg
 		was = webFetchOptIns(prev.Web)
 	}
 	now := webFetchOptIns(next)
-	if was.private == now.private && was.loopback == now.loopback && slices.Equal(was.privateHosts, now.privateHosts) {
+	if was.private == now.private && was.loopback == now.loopback && sameEntries(was.privateHosts, now.privateHosts) {
 		return
 	}
 	logger.Warn("[web.fetch] network policy changed by reload; agents created from now on use it, running agents keep the old policy until restart",
 		"allow_private", now.private, "allow_loopback", now.loopback, "allowed_private_hosts", now.privateHosts,
 		"was_allow_private", was.private, "was_allow_loopback", was.loopback, "was_allowed_private_hosts", was.privateHosts)
+}
+
+// sameEntries compares two lists as sets, so a reorder doesn't warn.
+func sameEntries(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
 }
 
 type webFetchOpenings struct {

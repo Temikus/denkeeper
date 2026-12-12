@@ -13,7 +13,8 @@ import (
 // range, so an entry can never open loopback, metadata or the public net.
 func ParsePrivateHosts(entries []string) (names []string, prefixes []netip.Prefix, err error) {
 	for _, e := range entries {
-		pfx, isAddr, err := parsePrivateAddr(e)
+		// Trim first, so "10.0.0.20." is read as an IP, not a name.
+		pfx, isAddr, err := parsePrivateAddr(strings.TrimSuffix(strings.TrimSpace(e), "."))
 		if err != nil {
 			return nil, nil, fmt.Errorf("entry %q: %w", e, err)
 		}
@@ -48,6 +49,9 @@ func parsePrivateAddr(e string) (pfx netip.Prefix, isAddr bool, err error) {
 		return pfx, false, nil
 	}
 	pfx = pfx.Masked()
+	if pfx.Addr().Is4In6() && pfx.Bits() >= 96 {
+		pfx = netip.PrefixFrom(pfx.Addr().Unmap(), pfx.Bits()-96)
+	}
 	if !insidePrivateRange(pfx) {
 		return pfx, true, fmt.Errorf("not inside a private range (RFC1918, CGNAT 100.64.0.0/10, ULA fc00::/7 or 64:ff9b:1::/48); loopback needs allow_loopback")
 	}

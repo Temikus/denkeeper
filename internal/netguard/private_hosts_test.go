@@ -11,14 +11,14 @@ import (
 )
 
 func TestParsePrivateHosts_SplitsNamesAndPrefixes(t *testing.T) {
-	names, prefixes, err := ParsePrivateHosts([]string{"NAS.lan.", "10.0.0.20", "10.0.5.7/28", "fd00::20", "::ffff:192.168.1.5"})
+	names, prefixes, err := ParsePrivateHosts([]string{"NAS.lan.", "10.0.0.20", "10.0.5.7/28", "fd00::20", "::ffff:192.168.1.5", " 10.0.0.30. ", "::ffff:192.168.2.0/120"})
 	if err != nil {
 		t.Fatalf("ParsePrivateHosts: %v", err)
 	}
 	if len(names) != 1 || names[0] != "nas.lan" {
 		t.Errorf("names = %v, want [nas.lan]", names)
 	}
-	want := []string{"10.0.0.20/32", "10.0.5.0/28", "fd00::20/128", "192.168.1.5/32"}
+	want := []string{"10.0.0.20/32", "10.0.5.0/28", "fd00::20/128", "192.168.1.5/32", "10.0.0.30/32", "192.168.2.0/24"}
 	if len(prefixes) != len(want) {
 		t.Fatalf("prefixes = %v, want %v", prefixes, want)
 	}
