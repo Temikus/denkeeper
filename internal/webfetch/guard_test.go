@@ -569,3 +569,50 @@ func TestChainFetcher_NumericHostSkipsJina(t *testing.T) {
 		t.Errorf("Jina saw %d requests, want 0", jinaHits.Load())
 	}
 }
+
+// A listed private host's URL must never reach Jina, on either fallback
+// path. The unlisted run shows Jina would otherwise have been called.
+func TestChainFetcher_ListedPrivateHostSkipsJina(t *testing.T) {
+	short, _ := countingServer(t, nil)
+	failing, _ := countingServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	for _, srv := range []*httptest.Server{short, failing} {
+		for _, listed := range []bool{false, true} {
+			jinaSrv, jinaHits := countingServer(t, nil)
+			opts := Options{}
+			if listed {
+				opts.AllowedPrivateHosts = []string{"nas.example.com"}
+			}
+			c := NewChainFetcher(pinnedFetcher(srv, opts), newTestJina(jinaSrv.URL), nil)
+			_, _ = c.Fetch(context.Background(), "http://nas.example.com/")
+			want := int32(1)
+			if listed {
+				want = 0
+			}
+			if n := jinaHits.Load(); n != want {
+				t.Errorf("listed=%v, server %s: Jina saw %d requests, want %d", listed, srv.URL, n, want)
+			}
+		}
+	}
+}
+
+func TestRequestGuard_PrivateHostsOpenListedIPOnly(t *testing.T) {
+	g := newRequestGuard(Options{AllowedPrivateHosts: []string{"10.0.0.20"}})
+	if err := g.check(&url.URL{Scheme: "http", Host: "10.0.0.20"}); err != nil {
+		t.Errorf("check(10.0.0.20) = %v, want allowed", err)
+	}
+	err := withHint(g.check(&url.URL{Scheme: "http", Host: "10.0.0.21"}))
+	if !errors.Is(err, netguard.ErrBlocked) || !strings.Contains(err.Error(), "allow_private") {
+		t.Errorf("check(10.0.0.21) = %v, want a refusal with the allow_private hint", err)
+	}
+}
+
+// Listing a private host doesn't bypass allowed_domains.
+func TestRequestGuard_PrivateHostsStillNeedAllowedDomains(t *testing.T) {
+	g := newRequestGuard(Options{AllowedPrivateHosts: []string{"nas.lan"}, AllowedDomains: []string{"example.com"}})
+	err := g.check(&url.URL{Scheme: "http", Host: "nas.lan"})
+	if !errors.Is(err, netguard.ErrBlocked) || !strings.Contains(err.Error(), "allowed_domains") {
+		t.Errorf("check(nas.lan) = %v, want an allowed_domains refusal", err)
+	}
+}

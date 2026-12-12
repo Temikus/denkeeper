@@ -87,6 +87,11 @@ func (e *BlockedError) Unwrap() error { return ErrBlocked }
 type Policy struct {
 	AllowLoopback bool
 	AllowPrivate  bool
+	// PrivateHosts opens the private class for dials to these exact names.
+	// PrivatePrefixes opens private addresses inside them. Build both with
+	// ParsePrivateHosts. Neither opens loopback or a never-open class.
+	PrivateHosts    []string
+	PrivatePrefixes []netip.Prefix
 }
 
 // Allows reports whether the policy permits class c.
@@ -106,7 +111,7 @@ func (p Policy) Allows(c Class) bool {
 // CheckIP returns a *BlockedError when the policy refuses addr.
 func (p Policy) CheckIP(addr netip.Addr) error {
 	c := Classify(addr)
-	if p.Allows(c) {
+	if p.Allows(c) || (c == ClassPrivate && p.inPrivatePrefix(addr)) {
 		return nil
 	}
 	return &BlockedError{Host: addr.String(), Class: c}

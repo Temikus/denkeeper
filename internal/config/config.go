@@ -431,6 +431,10 @@ type WebFetchConfig struct {
 	AllowPrivate bool `toml:"allow_private"`
 	// AllowLoopback opens 127.0.0.0/8, ::1 and localhost. Default: false.
 	AllowLoopback bool `toml:"allow_loopback"`
+	// AllowedPrivateHosts opens private addresses for these exact host
+	// names, IPs or CIDRs only ("nas.lan", "10.0.0.20", "10.0.5.0/28").
+	// Default: empty.
+	AllowedPrivateHosts []string `toml:"allowed_private_hosts"`
 	// AllowedDomains, when non-empty, limits fetches to matching hosts
 	// ("example.com" or "*.example.com"). Default: empty.
 	AllowedDomains []string `toml:"allowed_domains"`
@@ -3124,7 +3128,27 @@ func validateWeb(w *WebConfig) error {
 	if err := validateFetchDomains("allowed_domains", w.Fetch.AllowedDomains); err != nil {
 		return err
 	}
-	return validateFetchDomains("blocked_domains", w.Fetch.BlockedDomains)
+	if err := validateFetchDomains("blocked_domains", w.Fetch.BlockedDomains); err != nil {
+		return err
+	}
+	return validatePrivateHosts(w.Fetch.AllowedPrivateHosts)
+}
+
+// validatePrivateHosts applies netguard's rules, then the DNS label rules
+// the domain lists use, so a typo fails at load instead of matching nothing.
+func validatePrivateHosts(entries []string) error {
+	names, _, err := netguard.ParsePrivateHosts(entries)
+	if err != nil {
+		return fmt.Errorf("config: web.fetch.allowed_private_hosts: %w", err)
+	}
+	for _, n := range names {
+		for _, label := range strings.Split(n, ".") {
+			if !validDNSLabel(label) {
+				return fmt.Errorf("config: web.fetch.allowed_private_hosts: entry %q: not a host name (letters, digits and inner hyphens, separated by single dots)", n)
+			}
+		}
+	}
+	return nil
 }
 
 const fetchDomainHint = `use a bare host such as "example.com" or "*.example.com"`
@@ -3153,7 +3177,7 @@ func fetchDomainProblem(e string) string {
 		return err.Error()
 	}
 	if _, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil || netguard.EndsInNumber(host) {
-		return "IP literals aren't supported (the lists match host names; allow_private and allow_loopback control address ranges)"
+		return "IP literals aren't supported (the lists match host names; allow_private, allow_loopback and allowed_private_hosts control address ranges)"
 	}
 	for _, label := range strings.Split(host, ".") {
 		if !validDNSLabel(label) {

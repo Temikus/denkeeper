@@ -343,6 +343,7 @@ Global MCP settings.
     respect_agents_txt = false       # check agents.txt
     allow_private = false            # open RFC1918, CGNAT, ULA (metadata/link-local never open)
     allow_loopback = false           # open 127.0.0.0/8, ::1, localhost
+    allowed_private_hosts = []       # open private addresses for these only ("nas.lan", "10.0.0.20", "10.0.5.0/28")
     allowed_domains = []             # non-empty: only these hosts ("example.com", "*.example.com")
     blocked_domains = []             # always refused; wins over allowed_domains
 

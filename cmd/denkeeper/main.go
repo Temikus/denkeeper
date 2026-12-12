@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -1178,13 +1179,14 @@ func connectDecideMCP(ctx context.Context, agentName string, cfg *config.Config,
 }
 
 // warnWebFetchOptIns logs once at startup when [web.fetch] opens private or
-// loopback ranges. The setting is global, so it is not logged per agent.
+// loopback addresses. The setting is global, so it is not logged per agent.
 func warnWebFetchOptIns(w config.WebConfig, logger *slog.Logger) {
-	if !w.WebEnabled() || (!w.Fetch.AllowPrivate && !w.Fetch.AllowLoopback) {
+	o := webFetchOptIns(w)
+	if !o.private && !o.loopback && len(o.privateHosts) == 0 {
 		return
 	}
 	logger.Warn("web_fetch network policy opened for every agent",
-		"allow_private", w.Fetch.AllowPrivate, "allow_loopback", w.Fetch.AllowLoopback)
+		"allow_private", o.private, "allow_loopback", o.loopback, "allowed_private_hosts", o.privateHosts)
 }
 
 // warnWebFetchOptInsOnReload warns, in either direction, when a reload
@@ -1192,25 +1194,38 @@ func warnWebFetchOptIns(w config.WebConfig, logger *slog.Logger) {
 // the API agent factory) read the reloaded [web.fetch]; running agents keep
 // theirs, so closing by reload leaves them open until restart.
 func warnWebFetchOptInsOnReload(prev *config.Config, next config.WebConfig, logger *slog.Logger) {
-	var was [2]bool
+	var was webFetchOpenings
 	if prev != nil {
 		was = webFetchOptIns(prev.Web)
 	}
 	now := webFetchOptIns(next)
-	if was == now {
+	if was.private == now.private && was.loopback == now.loopback && sameEntries(was.privateHosts, now.privateHosts) {
 		return
 	}
 	logger.Warn("[web.fetch] network policy changed by reload; agents created from now on use it, running agents keep the old policy until restart",
-		"allow_private", now[0], "allow_loopback", now[1],
-		"was_allow_private", was[0], "was_allow_loopback", was[1])
+		"allow_private", now.private, "allow_loopback", now.loopback, "allowed_private_hosts", now.privateHosts,
+		"was_allow_private", was.private, "was_allow_loopback", was.loopback, "was_allowed_private_hosts", was.privateHosts)
+}
+
+// sameEntries compares two lists as sets, so a reorder doesn't warn.
+func sameEntries(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(slices.Compact(a), slices.Compact(b))
+}
+
+type webFetchOpenings struct {
+	private, loopback bool
+	privateHosts      []string
 }
 
 // webFetchOptIns returns the effective opt-ins: none when web tools are off.
-func webFetchOptIns(w config.WebConfig) [2]bool {
+func webFetchOptIns(w config.WebConfig) webFetchOpenings {
 	if !w.WebEnabled() {
-		return [2]bool{}
+		return webFetchOpenings{}
 	}
-	return [2]bool{w.Fetch.AllowPrivate, w.Fetch.AllowLoopback}
+	return webFetchOpenings{w.Fetch.AllowPrivate, w.Fetch.AllowLoopback, w.Fetch.AllowedPrivateHosts}
 }
 
 // buildWebFetcher constructs a Fetcher (with optional Jina fallback chain) from config.
@@ -1221,16 +1236,17 @@ func buildWebFetcher(fc config.WebFetchConfig, logger *slog.Logger) webfetch.Fet
 	}
 
 	primary := webfetch.NewDefaultFetcher(webfetch.Options{
-		Timeout:          timeout,
-		MaxSizeBytes:     fc.MaxSizeBytes,
-		UserAgent:        fc.UserAgent,
-		RespectRobotsTxt: fc.RespectRobotsTxt,
-		RespectAgentsTxt: fc.RespectAgentsTxt,
-		Logger:           logger,
-		AllowPrivate:     fc.AllowPrivate,
-		AllowLoopback:    fc.AllowLoopback,
-		AllowedDomains:   fc.AllowedDomains,
-		BlockedDomains:   fc.BlockedDomains,
+		Timeout:             timeout,
+		MaxSizeBytes:        fc.MaxSizeBytes,
+		UserAgent:           fc.UserAgent,
+		RespectRobotsTxt:    fc.RespectRobotsTxt,
+		RespectAgentsTxt:    fc.RespectAgentsTxt,
+		Logger:              logger,
+		AllowPrivate:        fc.AllowPrivate,
+		AllowLoopback:       fc.AllowLoopback,
+		AllowedPrivateHosts: fc.AllowedPrivateHosts,
+		AllowedDomains:      fc.AllowedDomains,
+		BlockedDomains:      fc.BlockedDomains,
 	})
 
 	if !fc.Jina.Enabled {

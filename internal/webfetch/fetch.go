@@ -57,10 +57,13 @@ type Options struct {
 	RespectAgentsTxt bool
 	Logger           *slog.Logger
 
-	AllowLoopback  bool     // opens 127.0.0.0/8, ::1, localhost
-	AllowPrivate   bool     // opens RFC1918, CGNAT, ULA
-	AllowedDomains []string // non-empty: host must match one
-	BlockedDomains []string // wins over AllowedDomains
+	AllowLoopback bool // opens 127.0.0.0/8, ::1, localhost
+	AllowPrivate  bool // opens RFC1918, CGNAT, ULA
+	// AllowedPrivateHosts opens the private class for these names, IPs and
+	// CIDRs only. Config validates it; an invalid list opens nothing.
+	AllowedPrivateHosts []string
+	AllowedDomains      []string // non-empty: host must match one
+	BlockedDomains      []string // wins over AllowedDomains
 }
 
 // DefaultFetcher fetches URLs via HTTP and converts HTML to Markdown.
@@ -126,6 +129,17 @@ func NewDefaultFetcher(opts Options) *DefaultFetcher {
 
 // Name returns the fetcher identifier.
 func (f *DefaultFetcher) Name() string { return "default" }
+
+// listsPrivateHost reports whether rawURL's host is an allowed_private_hosts
+// name or IP. A name that only resolves into a listed CIDR isn't recognised.
+func (f *DefaultFetcher) listsPrivateHost(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	host, err := netguard.HostToASCII(u.Hostname())
+	return err == nil && f.guard.policy.ListsHost(host)
+}
 
 // checkCompliance verifies that the URL is not blocked by robots.txt or agents.txt.
 func (f *DefaultFetcher) checkCompliance(ctx context.Context, parsed *url.URL) error {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -22,10 +23,34 @@ func (p Policy) Transport() *http.Transport {
 		base = &http.Transport{}
 	}
 	t := base.Clone()
-	guarded := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: p.Control}
-	t.DialContext = guarded.DialContext
-	applyProxy(t, guarded)
+	t.DialContext = p.dialContext
+	applyProxy(t, p.dialContext)
 	return t
+}
+
+const (
+	dialTimeout   = 30 * time.Second
+	dialKeepAlive = 30 * time.Second
+)
+
+// dialContext checks every IP it connects to, with the hook controlFor picks
+// for addr's host.
+func (p Policy) dialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := &net.Dialer{Timeout: dialTimeout, KeepAlive: dialKeepAlive, Control: p.controlFor(addr)}
+	return d.DialContext(ctx, network, addr)
+}
+
+// controlFor opens the private class for this dial only when the host the
+// caller asked for is listed. It sees the name before DNS runs, so another
+// name that resolves to a private IP gets no opening.
+func (p Policy) controlFor(addr string) func(string, string, syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil || !p.ListsHost(host) {
+		return p.Control
+	}
+	opened := p
+	opened.AllowPrivate = true
+	return opened.Control
 }
 
 // applyProxy is the single place that decides proxy behaviour.
@@ -37,7 +62,7 @@ func (p Policy) Transport() *http.Transport {
 // pre-checks in callers still apply. A request that goes direct to the
 // proxy's own host:port is refused, or it would ride the exemption. To ignore
 // proxies instead, set t.Proxy = nil here and drop the exemption.
-func applyProxy(t *http.Transport, guarded *net.Dialer) {
+func applyProxy(t *http.Transport, guarded func(context.Context, string, string) (net.Conn, error)) {
 	cfg := httpproxy.FromEnvironment()
 	proxyFor := cfg.ProxyFunc()
 	exempt := proxyAddrs(cfg.HTTPProxy, cfg.HTTPSProxy)
@@ -54,12 +79,12 @@ func applyProxy(t *http.Transport, guarded *net.Dialer) {
 	if len(exempt) == 0 {
 		return
 	}
-	direct := &net.Dialer{Timeout: guarded.Timeout, KeepAlive: guarded.KeepAlive}
+	direct := &net.Dialer{Timeout: dialTimeout, KeepAlive: dialKeepAlive}
 	t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if exempt[strings.ToLower(addr)] {
 			return direct.DialContext(ctx, network, addr)
 		}
-		return guarded.DialContext(ctx, network, addr)
+		return guarded(ctx, network, addr)
 	}
 }
 

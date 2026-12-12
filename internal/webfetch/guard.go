@@ -18,8 +18,17 @@ type requestGuard struct {
 }
 
 func newRequestGuard(opts Options) *requestGuard {
+	names, prefixes, err := netguard.ParsePrivateHosts(opts.AllowedPrivateHosts)
+	if err != nil {
+		names, prefixes = nil, nil
+	}
 	return &requestGuard{
-		policy:  netguard.Policy{AllowLoopback: opts.AllowLoopback, AllowPrivate: opts.AllowPrivate},
+		policy: netguard.Policy{
+			AllowLoopback:   opts.AllowLoopback,
+			AllowPrivate:    opts.AllowPrivate,
+			PrivateHosts:    names,
+			PrivatePrefixes: prefixes,
+		},
 		allowed: normalizePatterns(opts.AllowedDomains),
 		blocked: normalizePatterns(opts.BlockedDomains),
 	}
