@@ -2401,6 +2401,7 @@ func newSkillLoadServer(t *testing.T, opts ...func(*configmcp.Deps)) *mcp.Client
 			}
 			s := skilltest.NewVersioned("research", "Research a topic", "1.0", nil, "\n# Research\nCite every source.\n")
 			s.SubFileNames = []string{"references/api.md", "templates/report.md"}
+			s.Requires.Tools = []string{"brave_search", "skill_list", "web_fetch"}
 			return s, true
 		}
 	})
@@ -2422,7 +2423,15 @@ func TestSkillLoad_ReturnsBodyAndSubFiles(t *testing.T) {
 func TestSkillLoad_MissingRequiredTools_Refused(t *testing.T) {
 	var bumped bool
 	session := newSkillLoadServer(t, func(d *configmcp.Deps) {
-		d.MissingSkillTools = func(skill.Skill) []string { return []string{"brave_search", "web_fetch"} }
+		d.MissingSkillTools = func(sk skill.Skill) []string {
+			var missing []string
+			for _, name := range sk.Requires.Tools {
+				if name != "skill_list" {
+					missing = append(missing, name)
+				}
+			}
+			return missing
+		}
 		d.BumpSkillView = func(string, string) { bumped = true }
 	})
 	text, isErr := callTool(t, session, "skill_load", map[string]string{"name": "research"})

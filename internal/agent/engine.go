@@ -1571,10 +1571,6 @@ func anySkillRequiresTools(matched []skill.Skill) bool {
 	return false
 }
 
-// missingRequiredTools returns the skill's declared tools that are absent from
-// the available set, sorted so the result doubles as a stable state signature.
-// Names are compared verbatim — same convention as auto-approve rules, where a
-// rule matches the advertised MCP tool name exactly.
 // MissingSkillTools returns s's required tools the agent does not advertise
 // now, sorted. Nil without a tool manager, matching filterUnsatisfiedSkills.
 func (e *Engine) MissingSkillTools(s skill.Skill) []string {
@@ -1589,6 +1585,10 @@ func (e *Engine) MissingSkillTools(s skill.Skill) []string {
 	return missingRequiredTools(s, available)
 }
 
+// missingRequiredTools returns the skill's declared tools that are absent from
+// the available set, sorted so the result doubles as a stable state signature.
+// Names are compared verbatim — same convention as auto-approve rules, where a
+// rule matches the advertised MCP tool name exactly.
 func missingRequiredTools(s skill.Skill, available map[string]struct{}) []string {
 	var missing []string
 	for _, want := range s.Requires.Tools {
