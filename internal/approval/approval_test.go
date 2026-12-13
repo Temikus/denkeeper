@@ -2,6 +2,8 @@ package approval
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 )
@@ -27,6 +29,35 @@ func testRequest(id string) Request {
 		ExternalID:     "12345",
 		AdapterName:    "telegram",
 		ConversationID: "default:telegram:12345",
+	}
+}
+
+// Concurrent queries on the in-memory store must all see the same database.
+func TestSQLiteStore_InMemory_ConcurrentCreateAndList(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+
+	var wg sync.WaitGroup
+	errs := make(chan error, 100)
+	for i := range 50 {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_, err := s.Create(ctx, testRequest(fmt.Sprintf("id-%d", i)))
+			errs <- err
+		}()
+		go func() {
+			defer wg.Done()
+			_, err := s.List(ctx, StatusPending)
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
