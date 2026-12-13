@@ -2385,6 +2385,83 @@ func TestSkillGet_NotFound(t *testing.T) {
 }
 
 // --------------------------------------------------------------------------
+// Tests: skill_load
+// --------------------------------------------------------------------------
+
+func newSkillLoadServer(t *testing.T, opts ...func(*configmcp.Deps)) *mcp.ClientSession {
+	t.Helper()
+	session, _ := newTestServer(t, func(d *configmcp.Deps) {
+		for _, o := range opts {
+			o(d)
+		}
+		d.AlwaysOnSkills = func() map[string]bool { return nil }
+		d.GetSkill = func(name string) (skill.Skill, bool) {
+			if name != "research" {
+				return skill.Skill{}, false
+			}
+			s := skilltest.NewVersioned("research", "Research a topic", "1.0", nil, "\n# Research\nCite every source.\n")
+			s.SubFileNames = []string{"references/api.md", "templates/report.md"}
+			s.Requires.Tools = []string{"brave_search", "skill_list", "web_fetch"}
+			return s, true
+		}
+	})
+	return session
+}
+
+func TestSkillLoad_ReturnsBodyAndSubFiles(t *testing.T) {
+	text, isErr := callTool(t, newSkillLoadServer(t), "skill_load", map[string]string{"name": "research"})
+	if isErr {
+		t.Fatalf("skill_load returned error: %s", text)
+	}
+	want := "## Skill: research\n\n# Research\nCite every source.\n\n" +
+		"Sub-files (read with skill_read_file): references/api.md, templates/report.md"
+	if text != want {
+		t.Errorf("skill_load = %q, want %q", text, want)
+	}
+}
+
+func TestSkillLoad_MissingRequiredTools_Refused(t *testing.T) {
+	var bumped bool
+	session := newSkillLoadServer(t, func(d *configmcp.Deps) {
+		d.MissingSkillTools = func(sk skill.Skill) []string {
+			var missing []string
+			for _, name := range sk.Requires.Tools {
+				if name != "skill_list" {
+					missing = append(missing, name)
+				}
+			}
+			return missing
+		}
+		d.BumpSkillView = func(string, string) { bumped = true }
+	})
+	text, isErr := callTool(t, session, "skill_load", map[string]string{"name": "research"})
+	if !isErr || !strings.Contains(text, "brave_search, web_fetch") || strings.Contains(text, "Cite every source") {
+		t.Errorf("expected a refusal naming the missing tools without the body, got: %s", text)
+	}
+	if bumped {
+		t.Error("a refused load must not count as a skill view")
+	}
+}
+
+func TestSkillLoad_UnknownSkill(t *testing.T) {
+	text, isErr := callTool(t, newSkillLoadServer(t), "skill_load", map[string]string{"name": "missing"})
+	if !isErr || !strings.Contains(text, "skill_list") {
+		t.Errorf("expected a not-found error pointing at skill_list, got: %s", text)
+	}
+}
+
+// The post-turn reviewer wires GetSkill without AlwaysOnSkills, and its
+// pinned tool set must not grow.
+func TestSkillLoad_RegisteredOnlyWithAlwaysOnDep(t *testing.T) {
+	withSkill := func(d *configmcp.Deps) {
+		d.GetSkill = func(string) (skill.Skill, bool) { return skill.Skill{}, false }
+	}
+	session, _ := newTestServer(t, withSkill)
+	assertToolRegistered(t, session, "skill_load", false)
+	assertToolRegistered(t, newSkillLoadServer(t), "skill_load", true)
+}
+
+// --------------------------------------------------------------------------
 // Tests: skill_update
 // --------------------------------------------------------------------------
 

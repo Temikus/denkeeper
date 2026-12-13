@@ -1,6 +1,7 @@
 package skill
 
 import (
+	"slices"
 	"testing"
 )
 
@@ -14,14 +15,16 @@ func makeSkill(name string, triggers ...string) Skill {
 	}
 }
 
-func TestMatchSkills_NoTriggers_AlwaysIncluded(t *testing.T) {
+// A trigger-less skill is on demand: its body is not injected unless the
+// operator lists it as always on.
+func TestMatchSkills_NoTriggers_OnDemand(t *testing.T) {
 	skills := []Skill{makeSkill("general")}
-	matched := MatchSkills(skills, MatchContext{MessageText: "hello"})
-	if len(matched) != 1 {
-		t.Fatalf("got %d matched, want 1", len(matched))
+	if matched := MatchSkills(skills, MatchContext{MessageText: "hello"}); len(matched) != 0 {
+		t.Fatalf("got %d matched, want 0", len(matched))
 	}
-	if matched[0].Name != "general" {
-		t.Errorf("matched name = %q, want %q", matched[0].Name, "general")
+	matched := MatchSkills(skills, MatchContext{MessageText: "hello", AlwaysOn: map[string]bool{"general": true}})
+	if len(matched) != 1 || matched[0].Name != "general" {
+		t.Fatalf("always on: got %v, want [general]", matched)
 	}
 }
 
@@ -108,28 +111,35 @@ func TestMatchSkills_SkillName_OverridesMissingScheduleTrigger(t *testing.T) {
 
 func TestMatchSkills_MixedSkills(t *testing.T) {
 	skills := []Skill{
-		makeSkill("always-on"),                              // no triggers — always included
-		makeSkill("briefing", "command:briefing"),           // command trigger
-		makeSkill("daily-briefing", "schedule:daily:08:00"), // schedule trigger
-		makeSkill("expense-tracker", "command:expense"),     // another command
+		makeSkill("always-on"),
+		makeSkill("on-demand"),
+		makeSkill("briefing", "command:briefing"),
+		makeSkill("daily-briefing", "schedule:daily:08:00"),
+		makeSkill("expense-tracker", "command:expense"),
+	}
+	alwaysOn := map[string]bool{"always-on": true}
+	names := func(ctx MatchContext) []string {
+		ctx.AlwaysOn = alwaysOn
+		var out []string
+		for _, s := range MatchSkills(skills, ctx) {
+			out = append(out, s.Name)
+		}
+		return out
 	}
 
-	// Plain message: only always-on
-	matched := MatchSkills(skills, MatchContext{MessageText: "hello"})
-	if len(matched) != 1 || matched[0].Name != "always-on" {
-		t.Errorf("plain message: got %d matched, want 1 (always-on)", len(matched))
+	if got := names(MatchContext{MessageText: "hello"}); !slices.Equal(got, []string{"always-on"}) {
+		t.Errorf("plain message: got %v", got)
 	}
-
-	// Command message: always-on + matching command skill
-	matched = MatchSkills(skills, MatchContext{MessageText: "/briefing"})
-	if len(matched) != 2 {
-		t.Fatalf("/briefing: got %d matched, want 2", len(matched))
+	if got := names(MatchContext{MessageText: "/briefing"}); !slices.Equal(got, []string{"always-on", "briefing"}) {
+		t.Errorf("/briefing: got %v", got)
 	}
-
-	// Schedule trigger: always-on + matching schedule skill
-	matched = MatchSkills(skills, MatchContext{SkillName: "daily-briefing", MessageText: "[Scheduled: daily-briefing]"})
-	if len(matched) != 2 {
-		t.Fatalf("schedule: got %d matched, want 2", len(matched))
+	got := names(MatchContext{SkillName: "on-demand", MessageText: "[Scheduled: on-demand]"})
+	if !slices.Equal(got, []string{"always-on", "on-demand"}) {
+		t.Errorf("schedule: got %v", got)
+	}
+	// A legacy schedule: trigger no longer injects anything on its own.
+	if got := names(MatchContext{MessageText: "daily"}); slices.Contains(got, "daily-briefing") {
+		t.Errorf("legacy schedule trigger matched a plain message: %v", got)
 	}
 }
 
@@ -147,25 +157,20 @@ func TestMatchSkills_MultipleCommandTriggers(t *testing.T) {
 	}
 }
 
-// TestMatchSkills_RawTriggersAreNotHonoured pins the always-match footgun that
-// motivated the skilltest helper: matching reads ParsedTriggers only, so a Skill
-// carrying raw Triggers with a nil ParsedTriggers is indistinguishable from a
-// trigger-less skill and is injected into every message. Production cannot reach
-// this state (see TestParseFile_PopulatesParsedTriggers), but a hand-built test
-// literal can — and would then assert the right outcome for the wrong reason.
+// TestMatchSkills_RawTriggersAreNotHonoured pins why tests use skilltest:
+// matching reads ParsedTriggers only, so a Skill carrying raw Triggers with a
+// nil ParsedTriggers never matches its own command. Production cannot reach
+// this state (see TestParseFile_PopulatesParsedTriggers).
 func TestMatchSkills_RawTriggersAreNotHonoured(t *testing.T) {
 	// Deliberately malformed: Triggers set, ParsedTriggers left nil.
 	bad := Skill{Name: "briefing", Triggers: []string{"command:briefing"}}
-
-	matched := MatchSkills([]Skill{bad}, MatchContext{MessageText: "totally unrelated"})
-	if len(matched) != 1 {
-		t.Fatalf("got %d matched, want 1 — unparsed triggers are ignored, so the skill always matches", len(matched))
+	if matched := MatchSkills([]Skill{bad}, MatchContext{MessageText: "/briefing"}); len(matched) != 0 {
+		t.Fatalf("got %d matched, want 0: unparsed triggers are ignored", len(matched))
 	}
 
-	// The correctly-constructed equivalent does not match an unrelated message.
 	good := makeSkill("briefing", "command:briefing")
-	if matched := MatchSkills([]Skill{good}, MatchContext{MessageText: "totally unrelated"}); len(matched) != 0 {
-		t.Fatalf("got %d matched, want 0 for a properly parsed command trigger", len(matched))
+	if matched := MatchSkills([]Skill{good}, MatchContext{MessageText: "/briefing"}); len(matched) != 1 {
+		t.Fatalf("got %d matched, want 1 for a properly parsed command trigger", len(matched))
 	}
 }
 
@@ -190,7 +195,7 @@ func TestParseFile_PopulatesParsedTriggers(t *testing.T) {
 
 // TestParseFile_RejectsUnparseableTriggers is the other half of the invariant:
 // rather than yielding a Skill with raw triggers and no parsed ones (which would
-// silently always-match), ParseFile fails and the loader skips the file.
+// silently never match), ParseFile fails and the loader skips the file.
 func TestParseFile_RejectsUnparseableTriggers(t *testing.T) {
 	content := []byte("+++\nname = \"broken\"\ntriggers = [\"not-a-valid-trigger\"]\n+++\nbody")
 
@@ -204,7 +209,7 @@ func TestMatchSkills_EmptyMessage(t *testing.T) {
 		makeSkill("always-on"),
 		makeSkill("briefing", "command:briefing"),
 	}
-	matched := MatchSkills(skills, MatchContext{MessageText: ""})
+	matched := MatchSkills(skills, MatchContext{MessageText: "", AlwaysOn: map[string]bool{"always-on": true}})
 	if len(matched) != 1 || matched[0].Name != "always-on" {
 		t.Errorf("empty message: got %d matched, want 1 (always-on only)", len(matched))
 	}

@@ -1639,7 +1639,7 @@ type InterestingTurn struct {
 	ReplyCost    float64 `db:"reply_cost"`
 	ReplyContent string  `db:"reply_content"`
 	// CommandMatches counts skills that matched this turn via a command
-	// trigger (match_type 'command'), as opposed to ambient or scheduled.
+	// trigger (match_type 'command'), as opposed to always-on or scheduled.
 	CommandMatches int `db:"command_matches"`
 	// Preceding holds up to precedingTurns messages immediately before this
 	// one, oldest first, each capped at precedingContentMax runes.

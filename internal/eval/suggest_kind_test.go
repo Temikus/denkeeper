@@ -38,7 +38,7 @@ func TestCategoryFor_AgreesWithStoreKind(t *testing.T) {
 		{name: "three rounds", prompt: "dig", calls: roundsOf(3)},
 		{name: "command", prompt: "/report", skills: command},
 		{name: "command beats tool weight", prompt: "/report all", calls: roundsOf(5), skills: command},
-		{name: "ambient match is not a command", prompt: "morning", skills: []agent.SkillUsageRecord{{SkillName: "soul", MatchType: "always"}}},
+		{name: "always-on match is not a command", prompt: "morning", skills: []agent.SkillUsageRecord{{SkillName: "soul", MatchType: "always"}}},
 		{name: "scheduled skill", prompt: "[Scheduled: heartbeat | 2026-08-01T10:00:00Z UTC | 2026-W31]"},
 		{name: "scheduled trigger", prompt: "[Scheduled trigger: nightly | 2026-08-01T10:00:00Z UTC]"},
 		{name: "scheduled beats tool weight", prompt: "[Scheduled: digest | x]", calls: roundsOf(4)},

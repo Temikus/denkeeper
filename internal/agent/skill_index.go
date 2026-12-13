@@ -17,24 +17,37 @@ func (e *Engine) SkillIndexEnabled() bool {
 	return !e.skillIndexOff.Load()
 }
 
+// SetAlwaysOnSkills names the skills whose bodies go into every turn
+// ([[agents]] always_on_skills). Every other skill is on demand.
+func (e *Engine) SetAlwaysOnSkills(names []string) {
+	set := make(map[string]bool, len(names))
+	for _, n := range names {
+		set[n] = true
+	}
+	e.alwaysOn.Store(&set)
+}
+
+// AlwaysOnSkills returns the set SetAlwaysOnSkills stored, or nil. Callers
+// must not modify it.
+func (e *Engine) AlwaysOnSkills() map[string]bool {
+	if p := e.alwaysOn.Load(); p != nil {
+		return *p
+	}
+	return nil
+}
+
 // skillSchedules maps each skill to the sorted names of this agent's enabled
-// schedules that fire it. A skill only disabled schedules target still gets a
-// key, so pausing its schedule does not make a trigger-less skill ambient.
-// Nil without a scheduler.
+// schedules that fire it. Nil without a scheduler.
 func (e *Engine) skillSchedules() map[string][]string {
 	if e.sched == nil {
 		return nil
 	}
 	out := map[string][]string{}
 	for _, entry := range e.sched.Entries() {
-		if entry.Skill == "" || entry.Agent != e.name {
+		if entry.Skill == "" || entry.Agent != e.name || !entry.Enabled {
 			continue
 		}
-		names := out[entry.Skill]
-		if entry.Enabled {
-			names = append(names, entry.Name)
-		}
-		out[entry.Skill] = names
+		out[entry.Skill] = append(out[entry.Skill], entry.Name)
 	}
 	for _, names := range out {
 		slices.Sort(names)
@@ -52,7 +65,7 @@ func (e *Engine) buildSkillIndexSection() string {
 	schedules := e.skillSchedules()
 	// Render under the lock: UpdateSkill writes elements in place.
 	e.skillsMu.RLock()
-	section := skill.BuildIndexSection(e.skills, schedules)
+	section := skill.BuildIndexSection(e.skills, schedules, e.AlwaysOnSkills())
 	e.skillsMu.RUnlock()
 	if section == "" {
 		return ""

@@ -90,7 +90,7 @@ func TestListInterestingTurns_CarriesReplyTelemetry(t *testing.T) {
 	}
 }
 
-func TestListInterestingTurns_IgnoresAmbientAndScheduledMatches(t *testing.T) {
+func TestListInterestingTurns_IgnoresAlwaysOnAndScheduledMatches(t *testing.T) {
 	store, err := NewInMemoryStore()
 	if err != nil {
 		t.Fatalf("creating store: %v", err)

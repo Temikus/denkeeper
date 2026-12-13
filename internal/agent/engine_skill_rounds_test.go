@@ -54,12 +54,12 @@ func TestResolveToolBudget_ScheduledSkillCap(t *testing.T) {
 	}
 }
 
-// A command-invoked skill's cap applies even when ambient (trigger-less) skills
-// co-match, since ambient skills are injected into every message.
+// A command-invoked skill's cap applies even when always-on skills co-match,
+// since always-on skills are injected into every message.
 func TestResolveToolBudget_CommandSkillCap(t *testing.T) {
 	e := newRoundCapTestEngine(t, nil, nil)
 	matched := []skill.Skill{
-		skilltest.New("ambient", "Always on", nil, ""),
+		skilltest.New("always-on", "Always on", nil, ""),
 		skilltest.NewWithRoundCap("capped", "Command skill", []string{"command:capped"}, "", 8),
 	}
 
@@ -69,18 +69,36 @@ func TestResolveToolBudget_CommandSkillCap(t *testing.T) {
 	}
 }
 
-// The deliberate divergence from attributeSkill: a lone ambient skill owns the
-// turn for telemetry, but must not throttle it. An ambient skill matches every
+// The deliberate divergence from attributeSkill: a lone always-on skill owns the
+// turn for telemetry, but must not throttle it. An always-on skill matches every
 // message, so honoring its cap would silently shrink unrelated chat turns.
-func TestResolveToolBudget_AmbientOnly_NoCap(t *testing.T) {
+func TestResolveToolBudget_AlwaysOnOnly_NoCap(t *testing.T) {
 	e := newRoundCapTestEngine(t, nil, nil)
 	matched := []skill.Skill{
-		skilltest.NewWithRoundCap("ambient", "Always on", nil, "", 8),
+		skilltest.NewWithRoundCap("always-on", "Always on", nil, "", 8),
 	}
 
 	got := e.resolveToolBudget(context.Background(), matched, adapter.IncomingMessage{Text: "hello"})
 	if got.maxRounds != defaultMaxToolRounds || got.skillName != "" {
 		t.Errorf("budget = %+v, want the engine cap (%d) and no skill name", got, defaultMaxToolRounds)
+	}
+}
+
+// An always-on skill with a command is in every turn's matched set, so it caps
+// only a turn that sends its command.
+func TestResolveToolBudget_AlwaysOnCommandSkill_CapsOnlyItsCommand(t *testing.T) {
+	e := newRoundCapTestEngine(t, nil, nil)
+	matched := []skill.Skill{
+		skilltest.NewWithRoundCap("help", "List skills", []string{"command:help"}, "", 8),
+	}
+
+	got := e.resolveToolBudget(context.Background(), matched, adapter.IncomingMessage{Text: "hello"})
+	if got.maxRounds != defaultMaxToolRounds || got.skillName != "" {
+		t.Errorf("ordinary turn budget = %+v, want the engine cap (%d)", got, defaultMaxToolRounds)
+	}
+	got = e.resolveToolBudget(context.Background(), matched, adapter.IncomingMessage{Text: "/help"})
+	if got.maxRounds != 8 || got.skillName != "help" {
+		t.Errorf("command turn budget = %+v, want {maxRounds:8 skillName:help}", got)
 	}
 }
 

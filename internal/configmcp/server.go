@@ -186,6 +186,15 @@ type Deps struct {
 	// IsSkillPinned checks if a skill is pinned (curator-immune). Nil = not pinned.
 	IsSkillPinned func(name string) (bool, error)
 
+	// MissingSkillTools returns the requires.tools names of a skill that the
+	// agent does not advertise now. skill_load refuses such a skill. Nil skips
+	// the check.
+	MissingSkillTools func(skill.Skill) []string
+
+	// AlwaysOnSkills returns the agent's always_on_skills set, read on every
+	// skill write so a reload applies. If nil, skill_load is disabled.
+	AlwaysOnSkills func() map[string]bool
+
 	// BumpSkillView records a skill view in telemetry. Best-effort; nil = no-op.
 	BumpSkillView func(agent, skill string)
 	// BumpSkillPatch records a skill patch in telemetry. Best-effort; nil = no-op.

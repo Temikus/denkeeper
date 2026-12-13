@@ -6,7 +6,7 @@
 // Always prefer these constructors over a bare skill.Skill{} literal when the
 // skill declares triggers: skill.MatchSkills keys off ParsedTriggers, so a
 // literal that sets Triggers but leaves ParsedTriggers nil is treated as
-// "no triggers" and silently matches every message.
+// "no triggers" and its command silently never matches.
 package skilltest
 
 import "github.com/Temikus/denkeeper/internal/skill"

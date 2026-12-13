@@ -3,10 +3,10 @@
   //
   // A skill fires three ways and only one of them involves a message: a
   // command: trigger the user types, a schedule that injects a fire-time
-  // header, or ambient matching on an ordinary chat turn. Asking for "a
-  // message to run this skill against" is wrong for two of the three, so the
-  // control defaults to the entry point the skill actually has — which takes
-  // the schedules that name it, not just its triggers: ambient and scheduled
+  // header, or an ordinary chat turn that loads it. Asking for "a message to
+  // run this skill against" is wrong for two of the three, so the control
+  // defaults to the entry point the skill actually has — which takes the
+  // schedules that name it, not just its triggers: on-demand and scheduled
   // skills look identical in frontmatter.
   let { skill, timezone = 'UTC', onrun } = $props()
 

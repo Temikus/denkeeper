@@ -118,6 +118,7 @@ func TestFilterUnsatisfiedSkills_MissingToolExcludes(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, newSatisfactionToolManager(t, "kv_get"), []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	msg := satisfactionMessage("sat-missing", "anything")
 	if got, _ := e.filterUnsatisfiedSkills([]skill.Skill{s}, msg); len(got) != 0 {
@@ -137,6 +138,7 @@ func TestFilterUnsatisfiedSkills_AllPresentIncludes(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"kv_get", "kv_set"})
 	e := newSatisfactionEngine(t, newSatisfactionToolManager(t, "kv_get", "kv_set", "kv_list"), []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	msg := satisfactionMessage("sat-present", "anything")
 	got, _ := e.filterUnsatisfiedSkills([]skill.Skill{s}, msg)
@@ -154,6 +156,7 @@ func TestFilterUnsatisfiedSkills_NilManagerNoFilter(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, nil, []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	msg := satisfactionMessage("sat-nil-mgr", "anything")
 	got, _ := e.filterUnsatisfiedSkills([]skill.Skill{s}, msg)
@@ -179,6 +182,7 @@ func TestFilterUnsatisfiedSkills_ReactivatesAcrossMessages(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, mgr, []skill.Skill{s}, provider)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	if _, err := e.ChatWithEvents(context.Background(), satisfactionMessage("sat-reactivate", "first"), nil); err != nil {
 		t.Fatalf("first chat: %v", err)
@@ -260,6 +264,7 @@ func TestFilterUnsatisfiedSkills_LogsOncePerStateChange(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, mgr, []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 	logs := captureLogs(e)
 
 	msg := satisfactionMessage("sat-log-once", "anything")
@@ -267,7 +272,7 @@ func TestFilterUnsatisfiedSkills_LogsOncePerStateChange(t *testing.T) {
 		e.buildSystemPrompt(nil, msg, nil)
 	}
 	if got := strings.Count(logs.String(), "skill deactivated"); got != 1 {
-		t.Errorf("deactivation logged %d times across 3 messages, want 1 — an ambient skill matches every message", got)
+		t.Errorf("deactivation logged %d times across 3 messages, want 1 — an always-on skill matches every message", got)
 	}
 
 	registerSatisfactionTools(t, mgr, "gmail", "gmail_list")

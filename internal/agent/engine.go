@@ -325,6 +325,7 @@ type Engine struct {
 	skillSatisfactionMu sync.Mutex
 	skillSatisfaction   map[string]string
 	skillIndexOff       atomic.Bool // zero value: the skill index is on
+	alwaysOn            atomic.Pointer[map[string]bool]
 
 	// replyGuard holds the reply sanity guard settings. Read on every turn and
 	// replaced wholesale on hot-reload, so it takes its own lock rather than
@@ -1300,7 +1301,7 @@ type buildSystemPromptResult struct {
 	matchedSkills []skill.Skill
 	// droppedScheduledMissing lists the tools the schedule-driven skill
 	// required but the registry lacks; empty when it was injected. Only the
-	// scheduled skill is tracked — an ambient skill going inactive is not a
+	// scheduled skill is tracked — an always-on skill going inactive is not a
 	// reason to skip the turn.
 	droppedScheduledMissing []string
 }
@@ -1386,7 +1387,7 @@ Today is %s %s (ISO week %04d-W%02d, %s). This date is authoritative — never i
 	matched := skill.MatchSkills(skills, skill.MatchContext{
 		MessageText: msg.Text,
 		SkillName:   msg.SkillName,
-		Schedules:   e.skillSchedules(),
+		AlwaysOn:    e.AlwaysOnSkills(),
 	})
 	active, droppedMissing := e.filterUnsatisfiedSkills(matched, msg)
 	// The not-found warning is deliberately evaluated against the pre-filter
@@ -1570,6 +1571,20 @@ func anySkillRequiresTools(matched []skill.Skill) bool {
 	return false
 }
 
+// MissingSkillTools returns s's required tools the agent does not advertise
+// now, sorted. Nil without a tool manager, matching filterUnsatisfiedSkills.
+func (e *Engine) MissingSkillTools(s skill.Skill) []string {
+	if e.tools == nil || len(s.Requires.Tools) == 0 {
+		return nil
+	}
+	names := e.tools.ToolNames()
+	available := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		available[n] = struct{}{}
+	}
+	return missingRequiredTools(s, available)
+}
+
 // missingRequiredTools returns the skill's declared tools that are absent from
 // the available set, sorted so the result doubles as a stable state signature.
 // Names are compared verbatim — same convention as auto-approve rules, where a
@@ -1587,7 +1602,7 @@ func missingRequiredTools(s skill.Skill, available map[string]struct{}) []string
 
 // recordSkillSatisfaction stores the skill's current missing-tool signature and
 // reports whether it differs from the last one seen. Callers log only on a
-// change: an ambient skill matches every message, so an unsatisfied requirement
+// change: an always-on skill matches every message, so an unsatisfied requirement
 // would otherwise warn on every turn for as long as the server stays down.
 func (e *Engine) recordSkillSatisfaction(name string, missing []string) bool {
 	sig := strings.Join(missing, ",")
@@ -1847,8 +1862,8 @@ func (x turnToolExposure) filter(tools *tool.Manager) llm.ToolFilter {
 // the turn's budget.
 //
 // This deliberately diverges from attributeSkill, which additionally claims a
-// *lone ambient* match. Attribution is observational, so a best guess there
-// beats a blank. Enforcement is not: an ambient skill matches every message, so
+// *lone always-on* match. Attribution is observational, so a best guess there
+// beats a blank. Enforcement is not: an always-on skill matches every message, so
 // honoring its cap would silently throttle unrelated interactive turns. A cap
 // encodes a per-task budget, and only explicit invocation identifies the task.
 func drivingSkill(matched []skill.Skill, msg adapter.IncomingMessage) (skill.Skill, bool) {
@@ -1861,13 +1876,12 @@ func drivingSkill(matched []skill.Skill, msg adapter.IncomingMessage) (skill.Ski
 		return skill.Skill{}, false
 	}
 
-	// With msg.SkillName empty, a triggered skill can only have reached the
-	// matched set via a command match (see skillMatches), so triggers are the
-	// test for "explicitly invoked".
+	// An always-on skill is in the matched set on every turn, so only a
+	// command the message actually sends counts as explicit invocation.
 	var driver skill.Skill
 	var n int
 	for _, s := range matched {
-		if len(s.ParsedTriggers) > 0 {
+		if skill.CommandInvoked(s, msg.Text) {
 			driver = s
 			n++
 		}
@@ -1883,10 +1897,10 @@ func classifySkillMatch(s skill.Skill, msg adapter.IncomingMessage) string {
 	if msg.SkillName != "" && msg.SkillName == s.Name {
 		return "schedule"
 	}
-	if len(s.Triggers) == 0 {
-		return "always"
+	if skill.CommandInvoked(s, msg.Text) {
+		return "command"
 	}
-	return "command"
+	return "always"
 }
 
 // ChatEvent describes an intermediate pipeline event streamed to SSE clients.

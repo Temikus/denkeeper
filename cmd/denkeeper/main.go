@@ -943,6 +943,8 @@ func connectConfigMCP(ctx context.Context, agentName, skillsDir string, e *agent
 		OpsReport:                opsreport.New(abc.memory, abc.kvStore, opsScheduleSource(abc.sched), abc.auditStore),
 		IsSkillPinned:            buildIsSkillPinned(agentName, abc.memory),
 		BumpSkillView:            buildSkillBump(abc.memory, abc.logger, "view"),
+		AlwaysOnSkills:           e.AlwaysOnSkills,
+		MissingSkillTools:        e.MissingSkillTools,
 		BumpSkillPatch:           buildSkillBump(abc.memory, abc.logger, "patch"),
 		SetSkillOrigin:           buildSkillOriginSetter(abc.memory, abc.logger),
 		SearchMessages:           buildSearchMessages(agentName, abc.memory),
@@ -1434,6 +1436,65 @@ func warnUnadvertisedAutoApprove(agentName string, want, advertised []string, lo
 	}
 }
 
+// warnSkillActivation warns about always_on_skills names no loaded skill has,
+// and names the skills that were in every turn before #664 (no trigger, no
+// schedule) and are now on demand, so an operator can list them back.
+func warnSkillActivation(ac config.AgentInstanceConfig, indexOn bool, skills []skill.Skill, schedules []config.ScheduleConfig, logger *slog.Logger) {
+	loaded := make(map[string]bool, len(skills))
+	for _, sk := range skills {
+		loaded[sk.Name] = true
+	}
+	alwaysOn := make(map[string]bool, len(ac.AlwaysOnSkills))
+	for _, name := range ac.AlwaysOnSkills {
+		alwaysOn[name] = true
+		if !loaded[name] {
+			logger.Warn("always_on_skills names a skill this agent has not loaded; it is kept and applies once the skill exists",
+				"agent", ac.Name, "skill", name)
+		}
+	}
+	scheduled := map[string]bool{}
+	for _, sc := range schedules {
+		if sc.Agent == ac.Name || (sc.Agent == "" && ac.Name == "default") {
+			scheduled[sc.Skill] = true
+		}
+	}
+	warnUndescribedSkills(ac.Name, skills, alwaysOn, logger)
+	var onDemand []string
+	for _, sk := range skills {
+		if len(sk.ParsedTriggers) == 0 && !scheduled[sk.Name] && !alwaysOn[sk.Name] {
+			onDemand = append(onDemand, sk.Name)
+		}
+	}
+	if len(onDemand) == 0 {
+		return
+	}
+	slices.Sort(onDemand)
+	how := "the agent loads them with skill_load when a request fits their description"
+	if !indexOn {
+		how = "the skill index is off, so the agent finds them only by calling skill_list"
+	}
+	logger.Warn("skills with no trigger are no longer in every turn: "+how+
+		"; to keep one in every turn, add it to always_on_skills on this agent",
+		"agent", ac.Name, "skills", strings.Join(onDemand, ", "))
+}
+
+// warnUndescribedSkills names skills the agent must decide to load but has no
+// description to decide from.
+func warnUndescribedSkills(agentName string, skills []skill.Skill, alwaysOn map[string]bool, logger *slog.Logger) {
+	var names []string
+	for _, sk := range skills {
+		if !alwaysOn[sk.Name] && strings.TrimSpace(sk.Description) == "" {
+			names = append(names, sk.Name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	slices.Sort(names)
+	logger.Warn("skills have no description, so the agent cannot tell when to load them with skill_load; add one that says when each applies",
+		"agent", agentName, "skills", strings.Join(names, ", "))
+}
+
 func buildAllAgents(ctx context.Context, agents []config.AgentInstanceConfig, abc agentBuildCtx) (map[string]*agent.Engine, []agent.Binding, error) {
 	engines := make(map[string]*agent.Engine, len(agents))
 	var bindings []agent.Binding
@@ -1549,6 +1610,8 @@ func buildAgentEngine(ctx context.Context, ac config.AgentInstanceConfig, abc ag
 	applySupervisorKnobs(e, ac)
 	e.SetLocation(agentLocation(abc.cfg, ac))
 	e.SetSkillIndex(ac.EffectiveSkillIndex(abc.cfg.Skills.IndexEnabled()))
+	e.SetAlwaysOnSkills(ac.AlwaysOnSkills)
+	warnSkillActivation(ac, ac.EffectiveSkillIndex(abc.cfg.Skills.IndexEnabled()), sr.skills, abc.cfg.Schedules, abc.logger)
 	e.SetReplyGuard(replyGuardFrom(abc.cfg))
 	// Nil-check before boxing: a typed-nil *eval.Store in the TraceSink
 	// interface reads as non-nil, which would turn every capture into a nil
@@ -2501,6 +2564,8 @@ func buildReloadFunc(path string, cfgHolder *config.Holder, dispatcher *agent.Di
 			applySupervisorKnobs(e, ac)
 			e.SetLocation(agentLocation(cfg, ac))
 			e.SetSkillIndex(ac.EffectiveSkillIndex(cfg.Skills.IndexEnabled()))
+			e.SetAlwaysOnSkills(ac.AlwaysOnSkills)
+			warnSkillActivation(ac, ac.EffectiveSkillIndex(cfg.Skills.IndexEnabled()), e.Skills(), cfg.Schedules, logger)
 			e.SetReplyGuard(replyGuardFrom(cfg))
 			e.SetTraceCapture(cfg.Eval.Capture, cfg.Eval.TraceBytesCap())
 			warnUnadvertisedAutoApprove(ac.Name, ac.AutoApproveTools, e.ToolNames(), logger)

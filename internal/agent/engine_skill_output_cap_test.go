@@ -100,12 +100,12 @@ func TestResolveOutputCap_SkillWithoutCap_NoOverride(t *testing.T) {
 	}
 }
 
-func TestResolveOutputCap_AmbientOnly_NoOverride(t *testing.T) {
+func TestResolveOutputCap_AlwaysOnOnly_NoOverride(t *testing.T) {
 	e := newRoundCapTestEngine(t, nil, nil)
-	matched := []skill.Skill{skilltest.NewWithOutputCap("ambient", "Always on", nil, "", 1200)}
+	matched := []skill.Skill{skilltest.NewWithOutputCap("always-on", "Always on", nil, "", 1200)}
 	got := e.resolveOutputCap(context.Background(), matched, adapter.IncomingMessage{Text: "hello"})
 	if got != 0 {
-		t.Errorf("cap = %d, want 0 (an ambient match does not cap)", got)
+		t.Errorf("cap = %d, want 0 (an always-on match does not cap)", got)
 	}
 }
 
@@ -138,11 +138,20 @@ func TestEngine_SkillOutputCap_SkillAboveAgentSendsAgentValue(t *testing.T) {
 	assertMaxTokens(t, reqs, 1000)
 }
 
-func TestEngine_SkillOutputCap_AmbientMatchDoesNotCap(t *testing.T) {
-	ambient := skilltest.NewWithOutputCap("ambient", "Always on", nil, "Be nice.", 1200)
-	msg := adapter.IncomingMessage{Adapter: "test", ExternalID: "oc-ambient", UserID: "user-1", Text: "hello", Timestamp: time.Now()}
-	reqs := outputCapTurn(t, 8000, []skill.Skill{ambient}, msg, stopResponse("Hi."))
-	assertMaxTokens(t, reqs, 8000)
+func TestEngine_SkillOutputCap_AlwaysOnMatchDoesNotCap(t *testing.T) {
+	alwaysOn := skilltest.NewWithOutputCap("always-on", "Always on", nil, "Be nice.", 1200)
+	msg := adapter.IncomingMessage{Adapter: "test", ExternalID: "oc-always-on", UserID: "user-1", Text: "hello", Timestamp: time.Now()}
+	provider := &capturingSequentialProvider{responses: []*llm.ChatResponse{stopResponse("Hi.")}}
+	e := newRoundCapTestEngine(t, provider, []skill.Skill{alwaysOn})
+	e.SetAlwaysOnSkills([]string{"always-on"})
+	e.SetMaxOutputTokens(8000)
+	if _, err := e.ChatWithEvents(context.Background(), msg, nil); err != nil {
+		t.Fatalf("chat: %v", err)
+	}
+	if !strings.Contains(provider.requests[0].Messages[0].Content, "Be nice.") {
+		t.Fatal("always-on skill body not in the prompt, so this test checks nothing")
+	}
+	assertMaxTokens(t, provider.requests, 8000)
 }
 
 func TestEngine_SkillOutputCap_TwoCommandMatchesDoNotCap(t *testing.T) {

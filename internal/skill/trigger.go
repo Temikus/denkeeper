@@ -12,7 +12,8 @@ const (
 	// TriggerCommand activates on a user command like "/briefing" or "!briefing".
 	TriggerCommand TriggerType = iota
 	// TriggerSchedule is legacy: a schedule names its skill, so skill writes
-	// refuse it and drop it on edit. It still keeps an unedited skill non-ambient.
+	// refuse it and drop it on edit (configmcp's skill lint). It still parses
+	// so old files load; matching and the index ignore it.
 	TriggerSchedule
 )
 

@@ -6144,7 +6144,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Unregisters a schedule from the scheduler and removes it from the TOML config file. Answers 200 with warnings instead of 204 when the delete leaves the schedule's skill with no trigger and no other schedule, so it runs on every turn.",
+                "description": "Unregisters a schedule from the scheduler and removes it from the TOML config file.",
                 "tags": [
                     "schedules"
                 ],
@@ -6159,12 +6159,6 @@
                     }
                 ],
                 "responses": {
-                    "200": {
-                        "description": "Schedule deleted, with warnings",
-                        "schema": {
-                            "$ref": "#/definitions/internal_api.scheduleDeleteResponse"
-                        }
-                    },
                     "204": {
                         "description": "Schedule deleted"
                     },
@@ -7480,7 +7474,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Updates a skill's fields for the specified agent. If the name field differs from the path parameter, the skill is renamed (old file removed, new file created). Returns 409 if the new name conflicts with an existing skill. Any edit removes the schedule: triggers the skill already has (a warning says so), and a newly added one is refused with 400, as is a rename while schedules still run the skill under its old name.",
+                "description": "Updates a skill's fields for the specified agent. If the name field differs from the path parameter, the skill is renamed (old file removed, new file created). Returns 409 if the new name conflicts with an existing skill. Any edit removes the schedule: triggers the skill already has (a warning says so), and a newly added one is refused with 400, as is a rename while schedules still run the skill under its old name or while the agent's always_on_skills lists it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7647,7 +7641,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Previews a skill under a dry-run execution policy, invoked the way it actually fires. 'schedule' injects the scheduler's fire-time header and names the skill (no user message), using the schedule that fires it when one exists; 'command' sends its command: trigger so trigger matching is exercised; 'message' sends an ordinary chat turn. Omitting mode infers it: a command: trigger means 'command', a schedule naming the skill means 'schedule', and a skill with neither is ambient and previewed as 'message'. Real persona and read-only tools apply; every write is suppressed and nothing is persisted, sent, or remembered. With tools=live every tool call runs for real through the agent's tier and approval chain (a call that needs a human is denied); conversation, memory and delivery stay suppressed. Costs real tokens.",
+                "description": "Previews a skill under a dry-run execution policy, invoked the way it actually fires. 'schedule' injects the scheduler's fire-time header and names the skill (no user message), using the schedule that fires it when one exists; 'command' sends its command: trigger so trigger matching is exercised; 'message' sends an ordinary chat turn. Omitting mode infers it: a command: trigger means 'command', a schedule naming the skill means 'schedule', and a skill with neither is previewed as 'message': unless it is in always_on_skills, the model must load it with skill_load as it would live. Real persona and read-only tools apply; every write is suppressed and nothing is persisted, sent, or remembered. With tools=live every tool call runs for real through the agent's tier and approval chain (a call that needs a human is denied); conversation, memory and delivery stay suppressed. Costs real tokens.",
                 "consumes": [
                     "application/json"
                 ],
@@ -12442,23 +12436,6 @@
                     "type": "string"
                 },
                 "tags": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                }
-            }
-        },
-        "internal_api.scheduleDeleteResponse": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string"
-                },
-                "status": {
-                    "type": "string"
-                },
-                "warnings": {
                     "type": "array",
                     "items": {
                         "type": "string"

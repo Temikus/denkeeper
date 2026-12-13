@@ -42,7 +42,7 @@ func registerTestSchedule(t *testing.T, deps Deps, name string) {
 }
 
 // registerTestScheduleForSkill is registerTestSchedule for a named skill, which
-// is what makes that skill scheduled rather than ambient.
+// is what makes that skill scheduled rather than on demand.
 func registerTestScheduleForSkill(t *testing.T, deps Deps, name, skillName string) {
 	t.Helper()
 	cfg := scheduler.Config{
@@ -351,9 +351,9 @@ func TestDryRunSkill_InferredModeFollowsTheSkillsTriggers(t *testing.T) {
 }
 
 // A skill with no triggers is only scheduled if a schedule says so. Without
-// one it is ambient: it matches an ordinary turn and reads what the user said,
+// one it is on demand: an ordinary turn loads it and reads what the user said,
 // and previewing it as a scheduled run rehearses an invocation it never has.
-func TestDryRunSkill_TriggerlessSkillWithNoScheduleIsAmbient(t *testing.T) {
+func TestDryRunSkill_TriggerlessSkillWithNoScheduleIsOnDemand(t *testing.T) {
 	deps := testDeps()
 	srv := New(testConfig(allScopesKey()), deps, testLogger())
 

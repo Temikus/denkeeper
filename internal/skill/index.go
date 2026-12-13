@@ -21,23 +21,22 @@ const (
 
 const indexHeader = "## Available Skills\n\n" +
 	"Your skills are listed here, one per line, as: name (how it is triggered): description. " +
-	"A skill's full instructions are in this prompt only on a turn that triggers it. " +
-	"To describe any other skill in detail, read it with skill_get first. " +
-	"To run a skill, the user sends its command; a skill without one runs on its schedule or on every turn. " +
+	"A skill's full instructions are in this prompt only when it is always on or on a turn that runs it. " +
+	"When a request fits another skill's description, call skill_load with its name first and follow the instructions it returns. " +
+	"The user runs a skill by sending its command; a schedule runs the skill it names. " +
 	"Never say a skill does not exist while it is listed here."
 
-const indexNoDescTrailer = "Descriptions are left out to keep this list short. skill_get returns them."
+const indexNoDescTrailer = "Descriptions are left out to keep this list short. skill_list returns them."
 
 // BuildIndexSection renders every skill as one line: name, triggers and the
 // first line of its description. schedules maps a skill name to the names of
-// the enabled schedules that fire it, with a key (possibly empty) for every
-// skill any schedule targets, as MatchContext.Schedules.
+// the enabled schedules that fire it. alwaysOn is MatchContext.AlwaysOn.
 //
 // The output depends only on its inputs, never on their order, so it is
 // byte-identical between turns (it sits in the prompt-cache prefix). It never
 // exceeds MaxIndexBytes: descriptions are dropped first, then lines that do
 // not fit are skipped. Returns "" for no skills.
-func BuildIndexSection(skills []Skill, schedules map[string][]string) string {
+func BuildIndexSection(skills []Skill, schedules map[string][]string, alwaysOn map[string]bool) string {
 	if len(skills) == 0 {
 		return ""
 	}
@@ -59,9 +58,8 @@ func BuildIndexSection(skills []Skill, schedules map[string][]string) string {
 	full := make([]string, len(listed))
 	short := make([]string, len(listed))
 	for i, s := range listed {
-		ambient := isAmbient(s, schedules)
-		full[i] = indexLine(s, schedules[s.Name], ambient, true)
-		short[i] = indexLine(s, schedules[s.Name], ambient, false)
+		full[i] = indexLine(s, schedules[s.Name], alwaysOn[s.Name], true)
+		short[i] = indexLine(s, schedules[s.Name], alwaysOn[s.Name], false)
 	}
 
 	if skipped == 0 {
@@ -161,11 +159,11 @@ func renderIndex(lines []string, trailer string) string {
 	return b.String()
 }
 
-// indexLine renders "- name (triggers)" plus ": description" for a skill with
-// triggers. An ambient skill's description is already in the prompt every turn.
-func indexLine(s Skill, scheduleNames []string, ambient, withDesc bool) string {
-	line := "- " + collapse(s.Name) + " (" + indexTriggers(s, scheduleNames, ambient) + ")"
-	if !withDesc || ambient {
+// indexLine renders "- name (triggers)" plus ": description". Every skill
+// gets its description: it is what the model reads to decide on skill_load.
+func indexLine(s Skill, scheduleNames []string, alwaysOn, withDesc bool) string {
+	line := "- " + collapse(s.Name) + " (" + indexTriggers(s, scheduleNames, alwaysOn) + ")"
+	if !withDesc {
 		return line
 	}
 	if d := firstLine(s.Description); d != "" {
@@ -174,9 +172,9 @@ func indexLine(s Skill, scheduleNames []string, ambient, withDesc bool) string {
 	return line
 }
 
-func indexTriggers(s Skill, scheduleNames []string, ambient bool) string {
+func indexTriggers(s Skill, scheduleNames []string, alwaysOn bool) string {
 	var parts []string
-	if ambient {
+	if alwaysOn {
 		parts = append(parts, "always on")
 	}
 	var cmds []string
@@ -201,7 +199,7 @@ func indexTriggers(s Skill, scheduleNames []string, ambient bool) string {
 		parts = append(parts, "schedule: "+capList(names, maxIndexScheduleRefs))
 	}
 	if len(parts) == 0 {
-		return "no active trigger"
+		return "on demand"
 	}
 	return strings.Join(parts, "; ")
 }

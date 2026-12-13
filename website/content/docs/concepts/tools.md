@@ -77,7 +77,7 @@ All runtime changes are persisted to the TOML config file, so they survive resta
 
 Each agent has access to a built-in MCP server that exposes Denkeeper's own configuration:
 
-- **Skills**: `skill_list`, `skill_get`, `skill_create`, `skill_update`, `skill_patch`, `skill_delete`, `skill_read_file`, `skill_write_file`
+- **Skills**: `skill_list`, `skill_get`, `skill_load`, `skill_create`, `skill_update`, `skill_patch`, `skill_delete`, `skill_read_file`, `skill_write_file`
 - **Schedules**: `schedule_list`, `schedule_add`, `schedule_update`, `schedule_delete`
 - **Tools**: `tool_list`, `tool_add`, `tool_remove`, `tool_restart`
 - **Plugins**: `plugin_list`, `plugin_add`, `plugin_remove`
