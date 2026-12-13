@@ -118,6 +118,7 @@ func TestFilterUnsatisfiedSkills_MissingToolExcludes(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, newSatisfactionToolManager(t, "kv_get"), []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	msg := satisfactionMessage("sat-missing", "anything")
 	if got, _ := e.filterUnsatisfiedSkills([]skill.Skill{s}, msg); len(got) != 0 {

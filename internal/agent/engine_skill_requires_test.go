@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Temikus/denkeeper/internal/llm"
@@ -103,9 +104,13 @@ func TestToolExposure_NoDeclarationsAdvertisesEverything(t *testing.T) {
 	s := skilltest.New("chatty", "Just talk", nil, "BODY")
 	provider := exposureProvider()
 	e := newExposureEngine(t, mgr, []skill.Skill{s}, provider)
+	e.SetAlwaysOnSkills([]string{"chatty"})
 
 	if _, err := e.ChatWithEvents(context.Background(), satisfactionMessage("exp-open", "go"), nil); err != nil {
 		t.Fatalf("chat: %v", err)
+	}
+	if !strings.Contains(provider.requests[0].Messages[0].Content, "BODY") {
+		t.Fatal("chatty is not active, so this test checks nothing")
 	}
 
 	got := advertisedTools(t, provider, 0)
@@ -123,6 +128,7 @@ func TestToolExposure_UnknownDeclaredToolDoesNotEmptyPayload(t *testing.T) {
 		"BODY", []string{"gmial_list"})
 	provider := exposureProvider()
 	e := newExposureEngine(t, mgr, []skill.Skill{s}, provider)
+	e.SetAlwaysOnSkills([]string{"typo"})
 
 	if _, err := e.ChatWithEvents(context.Background(), satisfactionMessage("exp-typo", "go"), nil); err != nil {
 		t.Fatalf("chat: %v", err)
