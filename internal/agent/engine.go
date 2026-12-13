@@ -3839,7 +3839,9 @@ func (e *Engine) requestToolApproval(ctx context.Context, tc llm.ToolCall, round
 		if humanOnly {
 			kind = approval.ActionKindInstallTool
 		}
-		req, err := e.approvals.Submit(
+		// The event below can be answered before the wait starts (the web UI
+		// polls pending rows), so the waiter must exist before the row does.
+		req, err := e.approvals.SubmitForWait(
 			ctx, e.name, kind, summary,
 			tc.Function.Arguments, externalID, adapterName, convID, noOp,
 		)

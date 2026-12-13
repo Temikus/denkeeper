@@ -104,6 +104,36 @@ func (m *Manager) Submit(
 	return m.submit(generateID(), ctx, agentName, kind, summary, payload, externalID, adapterName, conversationID, action)
 }
 
+// SubmitForWait is Submit with the waiter registered before the request
+// exists, so a resolution that lands before WaitForResolution is not dropped.
+// The caller must call WaitForResolution for the returned request: that call
+// removes the waiter.
+func (m *Manager) SubmitForWait(
+	ctx context.Context,
+	agentName string,
+	kind ActionKind,
+	summary string,
+	payload string,
+	externalID string,
+	adapterName string,
+	conversationID string,
+	action ActionFunc,
+) (*Request, error) {
+	id := generateID()
+	m.waiterMu.Lock()
+	m.waiters[id] = make(chan waiterResult, 1)
+	m.waiterMu.Unlock()
+
+	req, err := m.submit(id, ctx, agentName, kind, summary, payload, externalID, adapterName, conversationID, action)
+	if err != nil {
+		m.waiterMu.Lock()
+		delete(m.waiters, id)
+		m.waiterMu.Unlock()
+		return nil, err
+	}
+	return req, nil
+}
+
 // submit is the internal implementation of Submit that accepts a pre-generated
 // ID. This allows SubmitAndWait to pre-register a waiter channel before the
 // request is persisted, eliminating the race between Submit and waiter
@@ -135,11 +165,14 @@ func (m *Manager) submit(
 		ExpiresAt:      &expiresAt,
 	}
 
+	// Register before the row exists: a resolve that lands right after Create
+	// would otherwise find no action, skip it, and leak the later registration.
+	m.registry.Register(id, action)
 	if _, err := m.store.Create(ctx, req); err != nil {
+		m.registry.Delete(id)
 		return nil, fmt.Errorf("submitting approval: %w", err)
 	}
 
-	m.registry.Register(id, action)
 	m.logger.Info("approval submitted", "id", id, "kind", kind, "agent", agentName)
 	return &req, nil
 }
@@ -465,9 +498,12 @@ func (m *Manager) SubmitAndWait(
 // Note: this method does not surface action errors — use SubmitAndWait when you
 // need to know whether the action function succeeded.
 func (m *Manager) WaitForResolution(ctx context.Context, id string) Status {
-	ch := make(chan waiterResult, 1)
 	m.waiterMu.Lock()
-	m.waiters[id] = ch
+	ch, ok := m.waiters[id] // registered by SubmitForWait
+	if !ok {
+		ch = make(chan waiterResult, 1)
+		m.waiters[id] = ch
+	}
 	m.waiterMu.Unlock()
 
 	defer func() {

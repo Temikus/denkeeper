@@ -95,6 +95,9 @@ func NewInMemoryStore() (*SQLiteStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Each ":memory:" connection is its own empty database, so a second pooled
+	// connection fails with "no such table". Keep every query on one.
+	db.SetMaxOpenConns(1)
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
 		return nil, err

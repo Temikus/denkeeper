@@ -15,8 +15,18 @@ export class SchedulesPage {
   /** Click the "+ Add Schedule" button to open the form. */
   async clickAdd() {
     await this.page.locator('[data-testid="add-schedule-btn"]').click()
-    // Wait for the inline panel to expand (has .open class).
-    await this.page.locator('.inline-panel.open').waitFor({ state: 'visible' })
+    await this._waitForPanelOpen()
+  }
+
+  /**
+   * Wait for the inline panel's open transition to finish. While it runs, a
+   * fill scrolls the form inside the clipped panel, and the panel's growth
+   * then moves the form under the next click, which misses.
+   */
+  async _waitForPanelOpen() {
+    const panel = this.page.locator('.inline-panel.open')
+    await panel.waitFor({ state: 'visible' })
+    await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
   }
 
   /**
@@ -87,7 +97,7 @@ export class SchedulesPage {
   /** Click the Edit icon button on a schedule row. */
   async editRow(name) {
     await this.row(name).getByRole('button', { name: `Edit ${name}` }).click()
-    await this.page.locator('.inline-panel.open').waitFor({ state: 'visible' })
+    await this._waitForPanelOpen()
   }
 
   /** Click the Delete icon button on a schedule row. */

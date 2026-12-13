@@ -455,6 +455,29 @@ func TestManager_WaitForResolution_Approved(t *testing.T) {
 	}
 }
 
+// A resolution that lands before the wait starts must still reach it.
+func TestManager_SubmitForWait_ResolvedBeforeWait(t *testing.T) {
+	m := newTestManager(t)
+	ctx := context.Background()
+
+	req, err := m.SubmitForWait(ctx, "default", ActionKindToolCall,
+		"Execute tool", "args", "ext-1", "telegram", "conv-1",
+		func(_ context.Context, _ string) error { return nil },
+	)
+	if err != nil {
+		t.Fatalf("SubmitForWait: %v", err)
+	}
+	if _, err := m.Resolve(ctx, req.ID, true, "operator"); err != nil {
+		t.Fatalf("Resolve: %v", err)
+	}
+
+	waitCtx, cancel := context.WithTimeout(ctx, waiterTimeout)
+	defer cancel()
+	if status := m.WaitForResolution(waitCtx, req.ID); status != StatusApproved {
+		t.Errorf("WaitForResolution = %q, want %q", status, StatusApproved)
+	}
+}
+
 func TestManager_WaitForResolution_Denied(t *testing.T) {
 	m := newTestManager(t)
 	ctx := context.Background()
