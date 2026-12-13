@@ -81,7 +81,7 @@ The fields are the same. Keys Denkeeper does not read are kept when the skill is
 
 - **`command:name`** — activates when the user's message starts with `/name` or `!name` (case-insensitive), on any adapter or channel — Telegram, Discord, the web dashboard, or the REST chat API
 - **A schedule** — a `[[schedules]]` entry whose `skill` field names this skill runs it. The skill does not name the schedule: skill writes (REST, MCP, or the agent itself) refuse a `schedule:` trigger, and any edit removes one an older skill still has. `scheduled_by` lists the schedules that run a skill
-- **No triggers** — *on demand*: the prompt lists the skill's name and the first line of its description, and the agent loads the body with `skill_load` when a request fits. Write that line to say when the skill applies
+- **No triggers** — *on demand*: the prompt lists the skill's name and the first line of its description, and the agent loads the body with `skill_load` when a request fits. Write that line to say when the skill applies. If the list is over its 8,000-byte cap or turned off (`[skills] index = false`), the agent finds the skill with `skill_list`
 - **Always on** — the operator lists the skill in the agent's `always_on_skills` in the config file, and its body goes into every turn
 
 `max_tool_rounds` and `max_output_tokens` apply only when a single skill explicitly drives the turn (a command match, or a schedule naming it). An always-on skill is in every turn, so capping on it would throttle unrelated conversation, and a skill loaded with `skill_load` joins a turn whose caps are already set — both are deliberately exempt.

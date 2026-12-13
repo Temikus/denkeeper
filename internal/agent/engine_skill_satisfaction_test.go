@@ -79,10 +79,8 @@ func newSatisfactionEngine(t *testing.T, mgr *tool.Manager, skills []skill.Skill
 		router.RegisterProvider(provider)
 	}
 
-	e := NewEngine("default", router, store, nil, permissions, nil, "Test.",
+	return NewEngine("default", router, store, nil, permissions, nil, "Test.",
 		skills, mgr, nil, testLogger())
-	alwaysOnTriggerless(e, skills)
-	return e
 }
 
 // newSatisfactionToolManager returns a manager exposing toolNames, or an empty
@@ -139,6 +137,7 @@ func TestFilterUnsatisfiedSkills_AllPresentIncludes(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"kv_get", "kv_set"})
 	e := newSatisfactionEngine(t, newSatisfactionToolManager(t, "kv_get", "kv_set", "kv_list"), []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	msg := satisfactionMessage("sat-present", "anything")
 	got, _ := e.filterUnsatisfiedSkills([]skill.Skill{s}, msg)
@@ -156,6 +155,7 @@ func TestFilterUnsatisfiedSkills_NilManagerNoFilter(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, nil, []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	msg := satisfactionMessage("sat-nil-mgr", "anything")
 	got, _ := e.filterUnsatisfiedSkills([]skill.Skill{s}, msg)
@@ -181,6 +181,7 @@ func TestFilterUnsatisfiedSkills_ReactivatesAcrossMessages(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, mgr, []skill.Skill{s}, provider)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	if _, err := e.ChatWithEvents(context.Background(), satisfactionMessage("sat-reactivate", "first"), nil); err != nil {
 		t.Fatalf("first chat: %v", err)
@@ -262,6 +263,7 @@ func TestFilterUnsatisfiedSkills_LogsOncePerStateChange(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil,
 		"SKILL-BODY-MARKER", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, mgr, []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 	logs := captureLogs(e)
 
 	msg := satisfactionMessage("sat-log-once", "anything")
@@ -421,16 +423,4 @@ func TestScheduledSkillDropped_LiveTurnStillRuns(t *testing.T) {
 	if result != "Answered anyway." {
 		t.Errorf("result = %q, want the model's answer", result)
 	}
-}
-
-// alwaysOnTriggerless lists every trigger-less skill as always on, so it is in
-// every turn as these tests expect.
-func alwaysOnTriggerless(e *Engine, skills []skill.Skill) {
-	var names []string
-	for _, s := range skills {
-		if len(s.ParsedTriggers) == 0 {
-			names = append(names, s.Name)
-		}
-	}
-	e.SetAlwaysOnSkills(names)
 }

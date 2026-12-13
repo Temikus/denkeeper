@@ -965,7 +965,7 @@ var builtinIdempotentTools = map[string]bool{
 // builtinReadOnlyTools names in-process tools that only read. Broader than
 // builtinIdempotentTools on purpose: a config read (skill_get, tool_list) is
 // read-only but must not be memoized, because the same turn can write config
-// between two calls. Keyed by MCP tool name; consulted only for
+// between two calls. approval_audit and skill_load are the exceptions. Keyed by MCP tool name; consulted only for
 // session-registered (in-process) servers.
 var builtinReadOnlyTools = map[string]bool{
 	"approval_audit":       true,

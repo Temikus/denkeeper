@@ -34,10 +34,8 @@ func newExposureEngine(t *testing.T, mgr *tool.Manager, skills []skill.Skill, pr
 	router.RegisterProvider(provider)
 	router.SetTools(mgr.ToolDefs)
 
-	e := NewEngine("default", router, store, nil, permissions, nil, "Test.",
+	return NewEngine("default", router, store, nil, permissions, nil, "Test.",
 		skills, mgr, nil, testLogger())
-	alwaysOnTriggerless(e, skills)
-	return e
 }
 
 // advertisedTools returns the tool names on the request the provider saw.
@@ -68,6 +66,7 @@ func TestToolExposure_DeclaringSkillNarrowsPayload(t *testing.T) {
 		"BODY", []string{"gmail_list"})
 	provider := exposureProvider()
 	e := newExposureEngine(t, mgr, []skill.Skill{s}, provider)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	if _, err := e.ChatWithEvents(context.Background(), satisfactionMessage("exp-narrow", "go"), nil); err != nil {
 		t.Fatalf("chat: %v", err)
@@ -87,6 +86,7 @@ func TestToolExposure_UnionAcrossActiveSkills(t *testing.T) {
 		"BODY", []string{"kv_set"})
 	provider := exposureProvider()
 	e := newExposureEngine(t, mgr, []skill.Skill{declaring, other}, provider)
+	e.SetAlwaysOnSkills([]string{"inbox-triage", "notes"})
 
 	if _, err := e.ChatWithEvents(context.Background(), satisfactionMessage("exp-union", "go"), nil); err != nil {
 		t.Fatalf("chat: %v", err)
@@ -145,6 +145,7 @@ func TestToolExposure_AlwaysAdvertisedServerSurvivesGate(t *testing.T) {
 		"BODY", []string{"gmail_list"})
 	provider := exposureProvider()
 	e := newExposureEngine(t, mgr, []skill.Skill{s}, provider)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	if _, err := e.ChatWithEvents(context.Background(), satisfactionMessage("exp-exempt", "go"), nil); err != nil {
 		t.Fatalf("chat: %v", err)
@@ -177,6 +178,7 @@ func TestToolExposure_AppliesToFollowUpRounds(t *testing.T) {
 		},
 	}
 	e := newExposureEngine(t, mgr, []skill.Skill{s}, provider)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 
 	if _, err := e.ChatWithEvents(context.Background(), satisfactionMessage("exp-rounds", "go"), nil); err != nil {
 		t.Fatalf("chat: %v", err)

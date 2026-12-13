@@ -126,3 +126,28 @@ func createSkill(t *testing.T, s *Server, name, body string) {
 		t.Fatalf("creating %q: err=%v result=%s", name, err, toolResultText(res))
 	}
 }
+
+func TestSkillUpdate_RenameAlwaysOnSkill_Rejected(t *testing.T) {
+	dir := t.TempDir()
+	s, e := skillServer(t, dir)
+	e.SetAlwaysOnSkills([]string{"tone", "plain"})
+	if res, _, err := s.handleSkillCreate(writeScope(t), nil, skillCreateInput{
+		Agent: "test-agent", Name: "tone", Version: "1.0.0", Body: "Speak plainly.",
+	}); err != nil || res.IsError {
+		t.Fatalf("create: err=%v result=%s", err, toolResultText(res))
+	} else if !strings.Contains(toolResultText(res), "every turn") {
+		t.Errorf("create of an always-on name should warn: %s", toolResultText(res))
+	}
+
+	newName := "plain-words"
+	res, _, err := s.handleSkillUpdate(writeScope(t), nil, skillUpdateInput{Agent: "test-agent", Name: "tone", NewName: &newName})
+	if err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	if !res.IsError || !strings.Contains(toolResultText(res), "always_on_skills") {
+		t.Fatalf("expected the always-on refusal, got: %s", toolResultText(res))
+	}
+	if _, statErr := os.Stat(filepath.Join(dir, "plain-words.md")); !os.IsNotExist(statErr) {
+		t.Errorf("refused rename wrote the new file (stat err = %v)", statErr)
+	}
+}

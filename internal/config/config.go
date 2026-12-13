@@ -794,9 +794,9 @@ type AgentInstanceConfig struct {
 	// SkillIndex overrides [skills] index for this agent. nil inherits it.
 	SkillIndex *bool `toml:"skill_index"`
 
-	// AlwaysOnSkills names skills whose full body goes into every turn. Every
-	// other skill is listed by name and description, and the agent loads its
-	// body with skill_load. Operator-only: agents cannot change this list.
+	// AlwaysOnSkills names skills whose full body goes into every turn. Other
+	// skills get theirs on a command or scheduled turn, and otherwise when the
+	// agent calls skill_load. Operator-only: agents cannot change this list.
 	AlwaysOnSkills []string `toml:"always_on_skills"`
 
 	// BrowserURLAllowlist overrides the global browser URL allowlist for this agent.
@@ -3296,6 +3296,9 @@ func validateAlwaysOnSkills(a AgentInstanceConfig) error {
 	for i, name := range a.AlwaysOnSkills {
 		if strings.TrimSpace(name) == "" {
 			return fmt.Errorf("config: agent %q: always_on_skills[%d]: skill name must not be empty", a.Name, i)
+		}
+		if strings.TrimSpace(name) != name {
+			return fmt.Errorf("config: agent %q: always_on_skills[%d]: skill name %q must not start or end with whitespace", a.Name, i, name)
 		}
 		if seen[name] {
 			return fmt.Errorf("config: agent %q: always_on_skills[%d]: duplicate skill name %q", a.Name, i, name)

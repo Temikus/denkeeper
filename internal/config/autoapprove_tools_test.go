@@ -153,3 +153,49 @@ auto_approve_tools = ["run_javascript", "find-completed-tasks"]
 		t.Errorf("llm_model not updated; content:\n%s", content)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// agents.always_on_skills — validation
+// ---------------------------------------------------------------------------
+
+func alwaysOnConfig(list string) []byte {
+	return []byte(baseConfig + `
+[[agents]]
+name = "default"
+persona_dir = "/agents/default"
+adapters = ["telegram"]
+always_on_skills = ` + list + `
+`)
+}
+
+func TestParse_AgentAlwaysOnSkills(t *testing.T) {
+	cfg, err := Parse(alwaysOnConfig(`["tone", "browser-orchestrator"]`))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := cfg.Agents[0].AlwaysOnSkills; len(got) != 2 || got[0] != "tone" || got[1] != "browser-orchestrator" {
+		t.Errorf("always_on_skills = %v", got)
+	}
+}
+
+func TestParse_AgentAlwaysOnSkills_EmptyNameRejected(t *testing.T) {
+	_, err := Parse(alwaysOnConfig(`["tone", " "]`))
+	if err == nil || !strings.Contains(err.Error(), "always_on_skills[1]") || !strings.Contains(err.Error(), "empty") {
+		t.Fatalf("err = %v, want an empty-name error for always_on_skills[1]", err)
+	}
+}
+
+func TestParse_AgentAlwaysOnSkills_DuplicateRejected(t *testing.T) {
+	_, err := Parse(alwaysOnConfig(`["tone", "tone"]`))
+	if err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("err = %v, want a duplicate-name error", err)
+	}
+}
+
+// Loaded skill names are trimmed, so " tone " would never match one.
+func TestParse_AgentAlwaysOnSkills_PaddedNameRejected(t *testing.T) {
+	_, err := Parse(alwaysOnConfig(`[" tone "]`))
+	if err == nil || !strings.Contains(err.Error(), "whitespace") {
+		t.Fatalf("err = %v, want a whitespace error", err)
+	}
+}

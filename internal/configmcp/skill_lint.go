@@ -80,7 +80,7 @@ func checkRename(sched ScheduleLookup, alwaysOn map[string]bool, agent string, p
 		return fmt.Errorf("schedules still run %q (%s): point them at %q with schedule_update first, or the renamed skill would lose its schedules", from, strings.Join(names, ", "), to)
 	}
 	if alwaysOn[from] {
-		return fmt.Errorf("%q is in this agent's always_on_skills, which only the operator can edit: ask them to list %q there first, or the renamed skill would drop out of every turn", from, to)
+		return fmt.Errorf("%q is in this agent's always_on_skills, which only the operator can edit: ask them to replace %q with %q there first, or the renamed skill would drop out of every turn", from, from, to)
 	}
 	return nil
 }

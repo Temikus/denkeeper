@@ -1438,7 +1438,7 @@ func warnUnadvertisedAutoApprove(agentName string, want, advertised []string, lo
 // warnSkillActivation warns about always_on_skills names no loaded skill has,
 // and names the skills that were in every turn before #664 (no trigger, no
 // schedule) and are now on demand, so an operator can list them back.
-func warnSkillActivation(ac config.AgentInstanceConfig, skills []skill.Skill, schedules []config.ScheduleConfig, logger *slog.Logger) {
+func warnSkillActivation(ac config.AgentInstanceConfig, indexOn bool, skills []skill.Skill, schedules []config.ScheduleConfig, logger *slog.Logger) {
 	loaded := make(map[string]bool, len(skills))
 	for _, sk := range skills {
 		loaded[sk.Name] = true
@@ -1463,12 +1463,17 @@ func warnSkillActivation(ac config.AgentInstanceConfig, skills []skill.Skill, sc
 			onDemand = append(onDemand, sk.Name)
 		}
 	}
-	if len(onDemand) > 0 {
-		slices.Sort(onDemand)
-		logger.Warn("skills with no trigger are no longer in every turn: the agent loads them with skill_load when a request fits their description; "+
-			"to keep one in every turn, add it to always_on_skills on this agent",
-			"agent", ac.Name, "skills", strings.Join(onDemand, ", "))
+	if len(onDemand) == 0 {
+		return
 	}
+	slices.Sort(onDemand)
+	how := "the agent loads them with skill_load when a request fits their description"
+	if !indexOn {
+		how = "the skill index is off, so the agent finds them only by calling skill_list"
+	}
+	logger.Warn("skills with no trigger are no longer in every turn: "+how+
+		"; to keep one in every turn, add it to always_on_skills on this agent",
+		"agent", ac.Name, "skills", strings.Join(onDemand, ", "))
 }
 
 func buildAllAgents(ctx context.Context, agents []config.AgentInstanceConfig, abc agentBuildCtx) (map[string]*agent.Engine, []agent.Binding, error) {
@@ -1587,7 +1592,7 @@ func buildAgentEngine(ctx context.Context, ac config.AgentInstanceConfig, abc ag
 	e.SetLocation(agentLocation(abc.cfg, ac))
 	e.SetSkillIndex(ac.EffectiveSkillIndex(abc.cfg.Skills.IndexEnabled()))
 	e.SetAlwaysOnSkills(ac.AlwaysOnSkills)
-	warnSkillActivation(ac, sr.skills, abc.cfg.Schedules, abc.logger)
+	warnSkillActivation(ac, ac.EffectiveSkillIndex(abc.cfg.Skills.IndexEnabled()), sr.skills, abc.cfg.Schedules, abc.logger)
 	e.SetReplyGuard(replyGuardFrom(abc.cfg))
 	// Nil-check before boxing: a typed-nil *eval.Store in the TraceSink
 	// interface reads as non-nil, which would turn every capture into a nil
@@ -2541,7 +2546,7 @@ func buildReloadFunc(path string, cfgHolder *config.Holder, dispatcher *agent.Di
 			e.SetLocation(agentLocation(cfg, ac))
 			e.SetSkillIndex(ac.EffectiveSkillIndex(cfg.Skills.IndexEnabled()))
 			e.SetAlwaysOnSkills(ac.AlwaysOnSkills)
-			warnSkillActivation(ac, e.Skills(), cfg.Schedules, logger)
+			warnSkillActivation(ac, ac.EffectiveSkillIndex(cfg.Skills.IndexEnabled()), e.Skills(), cfg.Schedules, logger)
 			e.SetReplyGuard(replyGuardFrom(cfg))
 			e.SetTraceCapture(cfg.Eval.Capture, cfg.Eval.TraceBytesCap())
 			warnUnadvertisedAutoApprove(ac.Name, ac.AutoApproveTools, e.ToolNames(), logger)

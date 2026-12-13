@@ -153,7 +153,7 @@ Multi-agent definitions. If absent, a single "default" agent is synthesized.
     max_output_tokens = 0            # override llm.max_output_tokens (0 = inherit)
     session_tier = ""              # override default permission tier
     # skill_index = false            # override [skills] index for this agent (unset = inherit)
-    # always_on_skills = ["tone"]    # skills whose body goes into every turn; others load on demand with skill_load
+    # always_on_skills = ["tone"]    # body in every turn; others on their command or schedule, else via skill_load
     browser_url_allowlist = []       # allowed domains for browser automation
     cost_limit_soft = 0.0            # soft cost limit override
     cost_limit_hard = 0.0            # hard cost limit override
@@ -372,7 +372,7 @@ Global MCP settings.
 ### [skills]
 
     max_bytes = 1048576              # cap on a single persisted skill file (frontmatter + body); 1 MiB default, negative = unlimited
-    index = true                     # list skill names, triggers and first description line; descriptions, then entries that do not fit, dropped past 8,000 bytes
+    index = true                     # list skill names, triggers and first description line; descriptions, then entries that do not fit, dropped past 8,000 bytes (skill_list has them); false turns it off
 
 ### [browser]
 

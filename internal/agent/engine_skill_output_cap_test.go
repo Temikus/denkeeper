@@ -141,8 +141,17 @@ func TestEngine_SkillOutputCap_SkillAboveAgentSendsAgentValue(t *testing.T) {
 func TestEngine_SkillOutputCap_AlwaysOnMatchDoesNotCap(t *testing.T) {
 	alwaysOn := skilltest.NewWithOutputCap("always-on", "Always on", nil, "Be nice.", 1200)
 	msg := adapter.IncomingMessage{Adapter: "test", ExternalID: "oc-always-on", UserID: "user-1", Text: "hello", Timestamp: time.Now()}
-	reqs := outputCapTurn(t, 8000, []skill.Skill{alwaysOn}, msg, stopResponse("Hi."))
-	assertMaxTokens(t, reqs, 8000)
+	provider := &capturingSequentialProvider{responses: []*llm.ChatResponse{stopResponse("Hi.")}}
+	e := newRoundCapTestEngine(t, provider, []skill.Skill{alwaysOn})
+	e.SetAlwaysOnSkills([]string{"always-on"})
+	e.SetMaxOutputTokens(8000)
+	if _, err := e.ChatWithEvents(context.Background(), msg, nil); err != nil {
+		t.Fatalf("chat: %v", err)
+	}
+	if !strings.Contains(provider.requests[0].Messages[0].Content, "Be nice.") {
+		t.Fatal("always-on skill body not in the prompt, so this test checks nothing")
+	}
+	assertMaxTokens(t, provider.requests, 8000)
 }
 
 func TestEngine_SkillOutputCap_TwoCommandMatchesDoNotCap(t *testing.T) {

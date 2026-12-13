@@ -49,6 +49,11 @@ func newLintServerAlwaysOn(t *testing.T, existing *skill.Skill, alwaysOn map[str
 			skills[name] = s
 			return true
 		}
+		d.AppendSkill = func(s skill.Skill) {
+			mu.Lock()
+			defer mu.Unlock()
+			skills[s.Name] = s
+		}
 		d.RemoveSkill = func(name string) bool {
 			mu.Lock()
 			defer mu.Unlock()
@@ -337,7 +342,10 @@ func TestSkillCreate_AlwaysOnName_Warns(t *testing.T) {
 	if !strings.Contains(text, "every turn") {
 		t.Errorf("expected an every-turn warning: %s", text)
 	}
-	text, _ = callTool(t, session, "skill_update", map[string]any{"name": "tone", "description": "Plain words.", "version": "1.0.1"})
+	text, isErr = callTool(t, session, "skill_update", map[string]any{"name": "tone", "description": "Plain words.", "version": "1.0.1"})
+	if isErr {
+		t.Fatalf("edit of the created skill failed: %s", text)
+	}
 	if strings.Contains(text, "every turn") {
 		t.Errorf("an edit that keeps the name should not repeat the warning: %s", text)
 	}

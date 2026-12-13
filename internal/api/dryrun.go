@@ -418,7 +418,7 @@ func (s *Server) handleDryRunSchedule(w http.ResponseWriter, r *http.Request) {
 
 // handleDryRunSkill godoc
 // @Summary Preview what a skill would do for a given message
-// @Description Previews a skill under a dry-run execution policy, invoked the way it actually fires. 'schedule' injects the scheduler's fire-time header and names the skill (no user message), using the schedule that fires it when one exists; 'command' sends its command: trigger so trigger matching is exercised; 'message' sends an ordinary chat turn. Omitting mode infers it: a command: trigger means 'command', a schedule naming the skill means 'schedule', and a skill with neither is on demand and previewed as 'message', where the model must load it with skill_load as it would live. Real persona and read-only tools apply; every write is suppressed and nothing is persisted, sent, or remembered. With tools=live every tool call runs for real through the agent's tier and approval chain (a call that needs a human is denied); conversation, memory and delivery stay suppressed. Costs real tokens.
+// @Description Previews a skill under a dry-run execution policy, invoked the way it actually fires. 'schedule' injects the scheduler's fire-time header and names the skill (no user message), using the schedule that fires it when one exists; 'command' sends its command: trigger so trigger matching is exercised; 'message' sends an ordinary chat turn. Omitting mode infers it: a command: trigger means 'command', a schedule naming the skill means 'schedule', and a skill with neither is previewed as 'message': unless it is in always_on_skills, the model must load it with skill_load as it would live. Real persona and read-only tools apply; every write is suppressed and nothing is persisted, sent, or remembered. With tools=live every tool call runs for real through the agent's tier and approval chain (a call that needs a human is denied); conversation, memory and delivery stay suppressed. Costs real tokens.
 // @Tags skills
 // @Accept json
 // @Produce json
@@ -562,7 +562,7 @@ func (s *Server) scheduleForSkill(agentName, skillName string) (scheduler.Entry,
 // caller that sent only a message keeps the message semantics it asked for;
 // otherwise the skill's real entry points decide, so the default is always one
 // the skill actually has. A skill with neither a command: trigger nor a
-// schedule is on demand: an ordinary turn loads it with skill_load, so it is
+// schedule is always on or on demand (loaded with skill_load), so it is
 // previewed as a message and never a scheduler header.
 func resolveSkillMode(input dryRunInput, sk skill.Skill, scheduled bool) string {
 	if input.Mode != "" {

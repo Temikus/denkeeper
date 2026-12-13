@@ -106,3 +106,22 @@ func TestUpdateSkill_BodyChangedVersionKept_Warns(t *testing.T) {
 		t.Errorf("warnings = %q, want one version warning", w)
 	}
 }
+
+func TestSkills_AlwaysOnRenameRefusedAndCreateWarns(t *testing.T) {
+	deps := testDepsWithSkillsDir(t)
+	deps.Dispatcher.Agent("default").SetAlwaysOnSkills([]string{"tone"})
+	srv := New(testConfig(allScopesKey()), deps, testLogger())
+
+	rec := lintSkillRequest(t, srv, http.MethodPost, "/api/v1/skills/default", `{"name":"tone","body":"Speak plainly."}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: status = %d; body: %s", rec.Code, rec.Body.String())
+	}
+	if w := decodeWarnings(t, rec); len(w) != 1 || !strings.Contains(w[0], "every turn") {
+		t.Errorf("warnings = %q, want one every-turn warning", w)
+	}
+
+	rec = lintSkillRequest(t, srv, http.MethodPut, "/api/v1/skills/default/tone", `{"name":"plain"}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "always_on_skills") {
+		t.Fatalf("rename: status = %d, want 400 with the always-on refusal; body: %s", rec.Code, rec.Body.String())
+	}
+}

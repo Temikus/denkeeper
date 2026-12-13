@@ -161,6 +161,7 @@ func TestSkillIndex_NoSchedulerNoSchedulePart(t *testing.T) {
 func TestSkillIndex_GatedSkillListedButNotInjected(t *testing.T) {
 	s := skilltest.NewWithRequiresTools("inbox-triage", "Triage the inbox", nil, "TRIAGE-BODY", []string{"gmail_list"})
 	e := newSatisfactionEngine(t, newSatisfactionToolManager(t), []skill.Skill{s}, nil)
+	e.SetAlwaysOnSkills([]string{"inbox-triage"})
 	prompt := promptFor(e, "hi")
 
 	if strings.Contains(prompt, "TRIAGE-BODY") {
@@ -199,13 +200,9 @@ func TestSkillIndex_DryRunPolicySameText(t *testing.T) {
 
 const reviewBody = "REVIEW-BODY-MARKER"
 
-// newOnDemandEngine is newSatisfactionEngine with no always-on skills, the
-// default a fresh config gives.
 func newOnDemandEngine(t *testing.T, skills []skill.Skill) *Engine {
 	t.Helper()
-	e := newSatisfactionEngine(t, nil, skills, nil)
-	e.SetAlwaysOnSkills(nil)
-	return e
+	return newSatisfactionEngine(t, nil, skills, nil)
 }
 
 func TestSkillMatch_TriggerlessSkillIsOnDemand(t *testing.T) {
