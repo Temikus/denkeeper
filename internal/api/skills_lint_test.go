@@ -56,7 +56,7 @@ func TestCreateSkill_ScheduledWithoutRoundCap_Warns(t *testing.T) {
 	srv := New(testConfig(allScopesKey()), deps, testLogger())
 
 	rec := lintSkillRequest(t, srv, http.MethodPost, "/api/v1/skills/default",
-		`{"name":"review","body":"Review skills."}`)
+		`{"name":"review","description":"Weekly skill review.","body":"Review skills."}`)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusCreated, rec.Body.String())
@@ -92,7 +92,7 @@ func TestUpdateSkill_NewScheduleTrigger_Rejected(t *testing.T) {
 func TestUpdateSkill_BodyChangedVersionKept_Warns(t *testing.T) {
 	srv := New(testConfig(allScopesKey()), testDepsWithSkillsDir(t), testLogger())
 	if rec := lintSkillRequest(t, srv, http.MethodPost, "/api/v1/skills/default",
-		`{"name":"review","body":"Review skills."}`); rec.Code != http.StatusCreated {
+		`{"name":"review","description":"Weekly skill review.","body":"Review skills."}`); rec.Code != http.StatusCreated {
 		t.Fatalf("create: status = %d; body: %s", rec.Code, rec.Body.String())
 	}
 

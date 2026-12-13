@@ -610,6 +610,12 @@ func (s *Server) handleSkillLoad(_ context.Context, req *mcp.CallToolRequest) (*
 	if !ok {
 		return toolError(fmt.Sprintf("skill %q not found; skill_list names every loaded skill", input.Name)), nil
 	}
+	// Same rule as the prompt: a skill whose tools are gone is left out.
+	if s.deps.MissingSkillTools != nil {
+		if missing := s.deps.MissingSkillTools(sk); len(missing) > 0 {
+			return toolError(fmt.Sprintf("skill %q is unavailable: it needs %s, which this agent does not have right now", sk.Name, strings.Join(missing, ", "))), nil
+		}
+	}
 	if s.deps.BumpSkillView != nil {
 		s.deps.BumpSkillView(s.deps.AgentName, sk.Name)
 	}

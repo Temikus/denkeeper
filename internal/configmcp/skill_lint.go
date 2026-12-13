@@ -60,13 +60,26 @@ func LintSkillWrite(sched ScheduleLookup, alwaysOn map[string]bool, agent string
 			warnings = append(warnings, fmt.Sprintf("removed %s: a schedule names the skill it runs, and scheduled_by lists them", strings.Join(dropped, ", ")))
 		}
 	}
-	if alwaysOn[next.Name] && (prior == nil || renamed) {
-		warnings = append(warnings, fmt.Sprintf("%q is in this agent's always_on_skills, so its body goes into every turn", next.Name))
-	}
+	warnings = append(warnings, activationWarnings(alwaysOn, next, prior == nil || renamed)...)
 	if next.MaxToolRounds == 0 && scheduled {
 		warnings = append(warnings, "scheduled skill has no max_tool_rounds; unattended runs are bounded only by the agent's round limit")
 	}
 	return warnings, nil
+}
+
+// activationWarnings covers how the skill's body reaches the agent. newName is
+// true on a create or rename, the only times the always-on note is news.
+func activationWarnings(alwaysOn map[string]bool, next *skill.Skill, newName bool) []string {
+	if alwaysOn[next.Name] {
+		if newName {
+			return []string{fmt.Sprintf("%q is in this agent's always_on_skills, so its body goes into every turn", next.Name)}
+		}
+		return nil
+	}
+	if strings.TrimSpace(next.Description) == "" {
+		return []string{"skill has no description, so the agent cannot tell when to load it with skill_load; add one that says when it applies"}
+	}
+	return nil
 }
 
 // checkRename refuses renaming a skill that schedules or always_on_skills

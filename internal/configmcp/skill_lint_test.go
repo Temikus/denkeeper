@@ -146,6 +146,7 @@ func TestSkillCreate_ScheduledWithRoundCap_NoWarning(t *testing.T) {
 
 	text, isErr := callTool(t, session, "skill_create", map[string]any{
 		"name":            "review",
+		"description":     "Weekly skill review.",
 		"body":            "Review skills.",
 		"max_tool_rounds": 10,
 	})
@@ -258,7 +259,7 @@ func TestSkillUpdate_BodyChangedVersionKept_Warns(t *testing.T) {
 }
 
 func TestSkillUpdate_BodyAndVersionChanged_NoWarning(t *testing.T) {
-	existing := skilltest.NewVersioned("greet", "", "1.0.0", nil, "Say hello.")
+	existing := skilltest.NewVersioned("greet", "Greets people.", "1.0.0", nil, "Say hello.")
 	session, _ := newLintServer(t, &existing)
 
 	text, isErr := callTool(t, session, "skill_update", map[string]any{
@@ -348,5 +349,23 @@ func TestSkillCreate_AlwaysOnName_Warns(t *testing.T) {
 	}
 	if strings.Contains(text, "every turn") {
 		t.Errorf("an edit that keeps the name should not repeat the warning: %s", text)
+	}
+}
+
+// An always-on body arrives every turn, so only an on-demand skill needs a
+// description to be picked up.
+func TestSkillCreate_NoDescription_WarnsUnlessAlwaysOn(t *testing.T) {
+	session, _ := newLintServerAlwaysOn(t, nil, map[string]bool{"tone": true})
+
+	text, isErr := callTool(t, session, "skill_create", map[string]any{"name": "notes", "description": "  ", "body": "Take notes."})
+	if isErr {
+		t.Fatalf("unexpected refusal: %s", text)
+	}
+	if !strings.Contains(text, "no description") {
+		t.Errorf("expected a missing-description warning: %s", text)
+	}
+	text, _ = callTool(t, session, "skill_create", map[string]any{"name": "tone", "body": "Speak plainly."})
+	if strings.Contains(text, "no description") {
+		t.Errorf("an always-on skill should not get the description warning: %s", text)
 	}
 }

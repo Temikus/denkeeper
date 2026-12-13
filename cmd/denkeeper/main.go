@@ -944,6 +944,7 @@ func connectConfigMCP(ctx context.Context, agentName, skillsDir string, e *agent
 		IsSkillPinned:            buildIsSkillPinned(agentName, abc.memory),
 		BumpSkillView:            buildSkillBump(abc.memory, abc.logger, "view"),
 		AlwaysOnSkills:           e.AlwaysOnSkills,
+		MissingSkillTools:        e.MissingSkillTools,
 		BumpSkillPatch:           buildSkillBump(abc.memory, abc.logger, "patch"),
 		SetSkillOrigin:           buildSkillOriginSetter(abc.memory, abc.logger),
 		SearchMessages:           buildSearchMessages(agentName, abc.memory),
@@ -1457,6 +1458,7 @@ func warnSkillActivation(ac config.AgentInstanceConfig, indexOn bool, skills []s
 			scheduled[sc.Skill] = true
 		}
 	}
+	warnUndescribedSkills(ac.Name, skills, alwaysOn, logger)
 	var onDemand []string
 	for _, sk := range skills {
 		if len(sk.ParsedTriggers) == 0 && !scheduled[sk.Name] && !alwaysOn[sk.Name] {
@@ -1474,6 +1476,23 @@ func warnSkillActivation(ac config.AgentInstanceConfig, indexOn bool, skills []s
 	logger.Warn("skills with no trigger are no longer in every turn: "+how+
 		"; to keep one in every turn, add it to always_on_skills on this agent",
 		"agent", ac.Name, "skills", strings.Join(onDemand, ", "))
+}
+
+// warnUndescribedSkills names skills the agent must decide to load but has no
+// description to decide from.
+func warnUndescribedSkills(agentName string, skills []skill.Skill, alwaysOn map[string]bool, logger *slog.Logger) {
+	var names []string
+	for _, sk := range skills {
+		if !alwaysOn[sk.Name] && strings.TrimSpace(sk.Description) == "" {
+			names = append(names, sk.Name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	slices.Sort(names)
+	logger.Warn("skills have no description, so the agent cannot tell when to load them with skill_load; add one that says when each applies",
+		"agent", agentName, "skills", strings.Join(names, ", "))
 }
 
 func buildAllAgents(ctx context.Context, agents []config.AgentInstanceConfig, abc agentBuildCtx) (map[string]*agent.Engine, []agent.Binding, error) {
