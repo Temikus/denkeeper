@@ -165,11 +165,14 @@ func (m *Manager) submit(
 		ExpiresAt:      &expiresAt,
 	}
 
+	// Register before the row exists: a resolve that lands right after Create
+	// would otherwise find no action, skip it, and leak the later registration.
+	m.registry.Register(id, action)
 	if _, err := m.store.Create(ctx, req); err != nil {
+		m.registry.Delete(id)
 		return nil, fmt.Errorf("submitting approval: %w", err)
 	}
 
-	m.registry.Register(id, action)
 	m.logger.Info("approval submitted", "id", id, "kind", kind, "agent", agentName)
 	return &req, nil
 }
