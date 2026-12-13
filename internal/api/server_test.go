@@ -822,7 +822,7 @@ func TestSkills_ListsAll(t *testing.T) {
 	}
 }
 
-// scheduled_by is the UI's only way to tell an ambient skill from a scheduled
+// scheduled_by is the UI's only way to tell an on-demand skill from a scheduled
 // one — they are identical in frontmatter — so it has to ride on the list.
 func TestSkills_ScheduledByNamesTheSchedulesThatFireTheSkill(t *testing.T) {
 	deps := testDeps()

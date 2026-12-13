@@ -842,7 +842,7 @@ func TestAgentDetail_OmitsSupervisorFieldsWhenUnset(t *testing.T) {
 }
 
 // A schedule's job captures its agent, so a rename must re-register it under
-// the new name; otherwise the renamed agent's scheduled skills read as ambient.
+// the new name; otherwise the renamed agent's schedules stop firing its skills.
 func TestAgentConfigUpdate_RenameMovesSchedules(t *testing.T) {
 	cfg := testConfig(allScopesKey())
 	deps := testDepsWithAgent("alice")

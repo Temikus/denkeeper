@@ -34,8 +34,10 @@ func newExposureEngine(t *testing.T, mgr *tool.Manager, skills []skill.Skill, pr
 	router.RegisterProvider(provider)
 	router.SetTools(mgr.ToolDefs)
 
-	return NewEngine("default", router, store, nil, permissions, nil, "Test.",
+	e := NewEngine("default", router, store, nil, permissions, nil, "Test.",
 		skills, mgr, nil, testLogger())
+	alwaysOnTriggerless(e, skills)
+	return e
 }
 
 // advertisedTools returns the tool names on the request the provider saw.

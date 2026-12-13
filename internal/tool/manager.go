@@ -955,8 +955,11 @@ var builtinIdempotentTools = map[string]bool{
 	"decide":         true,
 	"kv_get":         true,
 	"kv_list":        true,
-	"web_fetch":      true,
-	"web_search":     true,
+	// A config-MCP read too: a skill is loaded once per turn, and a repeat
+	// in the same turn may miss an edit made since the first call.
+	"skill_load": true,
+	"web_fetch":  true,
+	"web_search": true,
 }
 
 // builtinReadOnlyTools names in-process tools that only read. Broader than
@@ -983,6 +986,7 @@ var builtinReadOnlyTools = map[string]bool{
 	"session_search":       true,
 	"skill_get":            true,
 	"skill_list":           true,
+	"skill_load":           true,
 	"skill_read_file":      true,
 	"tool_list":            true,
 	"web_fetch":            true,

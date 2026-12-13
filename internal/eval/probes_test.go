@@ -271,9 +271,9 @@ func TestGenerateProbes_FamilyCapAppliesAfterExclusion(t *testing.T) {
 }
 
 func TestGenerateProbes_SkipsSkillsWithNoCommandTrigger(t *testing.T) {
-	// A keyword or ambient skill has no prompt an operator would recognise as
+	// A keyword or on-demand skill has no prompt an operator would recognise as
 	// invoking it, so there is nothing to probe with.
-	spec := &fakeSpec{name: "a", tier: "supervised", skills: []skill.Skill{{Name: "ambient", Description: "Always on."}}}
+	spec := &fakeSpec{name: "a", tier: "supervised", skills: []skill.Skill{{Name: "on-demand", Description: "Loaded when needed."}}}
 	if got := probesOfKind(GenerateProbes(spec, ProbeOpts{}), ProbeSkillInstruction); len(got) != 0 {
 		t.Errorf("got %d skill probes for a triggerless skill, want none", len(got))
 	}

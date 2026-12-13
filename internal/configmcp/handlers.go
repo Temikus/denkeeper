@@ -144,6 +144,22 @@ func (s *Server) registerSkillTools() {
 		}, s.handleSkillGet)
 	}
 
+	// Only an agent that runs skills on demand wires AlwaysOnSkills; the
+	// post-turn reviewer does not, so its pinned tool set stays as it is.
+	if s.deps.GetSkill != nil && s.deps.AlwaysOnSkills != nil {
+		s.mcpServer.AddTool(&mcp.Tool{
+			Name:        "skill_load",
+			Description: "Load a skill's instructions so you can follow them on this turn. Call it when a request fits a skill listed under Available Skills whose instructions are not already in your prompt. Returns the skill's body and the names of its sub-files, which skill_read_file reads.",
+			InputSchema: json.RawMessage(`{
+				"type": "object",
+				"properties": {
+					"name": {"type": "string", "description": "Name of the skill, as listed under Available Skills"}
+				},
+				"required": ["name"]
+			}`),
+		}, s.handleSkillLoad)
+	}
+
 	if s.deps.UpdateSkill != nil {
 		s.mcpServer.AddTool(&mcp.Tool{
 			Name:        "skill_update",
@@ -576,6 +592,33 @@ func (s *Server) handleSkillGet(_ context.Context, req *mcp.CallToolRequest) (*m
 		return toolError("marshaling skill: " + err.Error()), nil
 	}
 	return toolText(string(data)), nil
+}
+
+// handleSkillLoad returns a skill's body as plain text for the model to follow.
+// Unlike skill_get it leaves out the metadata only an edit needs.
+func (s *Server) handleSkillLoad(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	var input struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(req.Params.Arguments, &input); err != nil {
+		return toolError("invalid arguments: " + err.Error()), nil
+	}
+	if strings.TrimSpace(input.Name) == "" {
+		return toolError("name is required"), nil
+	}
+	sk, ok := s.deps.GetSkill(input.Name)
+	if !ok {
+		return toolError(fmt.Sprintf("skill %q not found; skill_list names every loaded skill", input.Name)), nil
+	}
+	if s.deps.BumpSkillView != nil {
+		s.deps.BumpSkillView(s.deps.AgentName, sk.Name)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Skill: %s\n\n%s", sk.Name, strings.TrimSpace(sk.Body))
+	if len(sk.SubFileNames) > 0 {
+		fmt.Fprintf(&b, "\n\nSub-files (read with skill_read_file): %s", strings.Join(sk.SubFileNames, ", "))
+	}
+	return toolText(b.String()), nil
 }
 
 // MergeSkillFields merges optional update fields with existing skill values and
@@ -1420,11 +1463,9 @@ func (s *Server) handleScheduleDelete(ctx context.Context, req *mcp.CallToolRequ
 		return toolError("name is required"), nil
 	}
 
-	entry, ok := s.ownsSchedule(input.Name)
-	if !ok {
+	if _, ok := s.ownsSchedule(input.Name); !ok {
 		return toolError(fmt.Sprintf("schedule %q not found", input.Name)), nil
 	}
-	warning := UnscheduleWarning(s.scheduleLookup(), entry, s.deps.GetSkill)
 
 	schedRef := s.deps.Sched
 	configPath := s.deps.ConfigPath
@@ -1443,15 +1484,8 @@ func (s *Server) handleScheduleDelete(ctx context.Context, req *mcp.CallToolRequ
 		return nil
 	})
 
-	res, err := applyOrSubmit(ctx, s.deps, approval.ActionKindModifySchedule,
+	return applyOrSubmit(ctx, s.deps, approval.ActionKindModifySchedule,
 		"Delete schedule: "+input.Name, input.Name, applyFn, false)
-	if err != nil || res.IsError || warning == "" {
-		return res, err
-	}
-	if tc, ok := res.Content[0].(*mcp.TextContent); ok {
-		tc.Text += FormatSkillWarnings([]string{warning})
-	}
-	return res, nil
 }
 
 func (s *Server) handleSetFallback(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -1868,7 +1902,7 @@ func applyOrSubmit(
 // applyLintedSkill runs LintSkillWrite before applyOrSubmit and appends any
 // warnings to the success text.
 func (s *Server) applyLintedSkill(ctx context.Context, prior *skill.Skill, kind approval.ActionKind, summary, payload string, fn approval.ActionFunc) (*mcp.CallToolResult, error) {
-	warnings, err := LintSkillWrite(s.scheduleLookup(), s.deps.AgentName, prior, payload)
+	warnings, err := LintSkillWrite(s.scheduleLookup(), s.alwaysOnSkills(), s.deps.AgentName, prior, payload)
 	if err != nil {
 		return toolError(err.Error()), nil
 	}

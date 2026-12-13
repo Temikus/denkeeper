@@ -2385,6 +2385,56 @@ func TestSkillGet_NotFound(t *testing.T) {
 }
 
 // --------------------------------------------------------------------------
+// Tests: skill_load
+// --------------------------------------------------------------------------
+
+func newSkillLoadServer(t *testing.T) *mcp.ClientSession {
+	t.Helper()
+	session, _ := newTestServer(t, func(d *configmcp.Deps) {
+		d.AlwaysOnSkills = func() map[string]bool { return nil }
+		d.GetSkill = func(name string) (skill.Skill, bool) {
+			if name != "research" {
+				return skill.Skill{}, false
+			}
+			s := skilltest.NewVersioned("research", "Research a topic", "1.0", nil, "\n# Research\nCite every source.\n")
+			s.SubFileNames = []string{"references/api.md", "templates/report.md"}
+			return s, true
+		}
+	})
+	return session
+}
+
+func TestSkillLoad_ReturnsBodyAndSubFiles(t *testing.T) {
+	text, isErr := callTool(t, newSkillLoadServer(t), "skill_load", map[string]string{"name": "research"})
+	if isErr {
+		t.Fatalf("skill_load returned error: %s", text)
+	}
+	want := "## Skill: research\n\n# Research\nCite every source.\n\n" +
+		"Sub-files (read with skill_read_file): references/api.md, templates/report.md"
+	if text != want {
+		t.Errorf("skill_load = %q, want %q", text, want)
+	}
+}
+
+func TestSkillLoad_UnknownSkill(t *testing.T) {
+	text, isErr := callTool(t, newSkillLoadServer(t), "skill_load", map[string]string{"name": "missing"})
+	if !isErr || !strings.Contains(text, "skill_list") {
+		t.Errorf("expected a not-found error pointing at skill_list, got: %s", text)
+	}
+}
+
+// The post-turn reviewer wires GetSkill without AlwaysOnSkills, and its
+// pinned tool set must not grow.
+func TestSkillLoad_RegisteredOnlyWithAlwaysOnDep(t *testing.T) {
+	withSkill := func(d *configmcp.Deps) {
+		d.GetSkill = func(string) (skill.Skill, bool) { return skill.Skill{}, false }
+	}
+	session, _ := newTestServer(t, withSkill)
+	assertToolRegistered(t, session, "skill_load", false)
+	assertToolRegistered(t, newSkillLoadServer(t), "skill_load", true)
+}
+
+// --------------------------------------------------------------------------
 // Tests: skill_update
 // --------------------------------------------------------------------------
 

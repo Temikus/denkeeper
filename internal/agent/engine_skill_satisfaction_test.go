@@ -79,8 +79,10 @@ func newSatisfactionEngine(t *testing.T, mgr *tool.Manager, skills []skill.Skill
 		router.RegisterProvider(provider)
 	}
 
-	return NewEngine("default", router, store, nil, permissions, nil, "Test.",
+	e := NewEngine("default", router, store, nil, permissions, nil, "Test.",
 		skills, mgr, nil, testLogger())
+	alwaysOnTriggerless(e, skills)
+	return e
 }
 
 // newSatisfactionToolManager returns a manager exposing toolNames, or an empty
@@ -267,7 +269,7 @@ func TestFilterUnsatisfiedSkills_LogsOncePerStateChange(t *testing.T) {
 		e.buildSystemPrompt(nil, msg, nil)
 	}
 	if got := strings.Count(logs.String(), "skill deactivated"); got != 1 {
-		t.Errorf("deactivation logged %d times across 3 messages, want 1 — an ambient skill matches every message", got)
+		t.Errorf("deactivation logged %d times across 3 messages, want 1 — an always-on skill matches every message", got)
 	}
 
 	registerSatisfactionTools(t, mgr, "gmail", "gmail_list")
@@ -419,4 +421,16 @@ func TestScheduledSkillDropped_LiveTurnStillRuns(t *testing.T) {
 	if result != "Answered anyway." {
 		t.Errorf("result = %q, want the model's answer", result)
 	}
+}
+
+// alwaysOnTriggerless lists every trigger-less skill as always on, so it is in
+// every turn as these tests expect.
+func alwaysOnTriggerless(e *Engine, skills []skill.Skill) {
+	var names []string
+	for _, s := range skills {
+		if len(s.ParsedTriggers) == 0 {
+			names = append(names, s.Name)
+		}
+	}
+	e.SetAlwaysOnSkills(names)
 }

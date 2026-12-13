@@ -199,38 +199,60 @@ func TestSkillIndex_DryRunPolicySameText(t *testing.T) {
 
 const reviewBody = "REVIEW-BODY-MARKER"
 
-// reviewInOrdinaryTurn registers one schedule for a trigger-less skill and
-// reports whether its body reaches an ordinary turn. The scheduled turn must
-// always inject it.
-func reviewInOrdinaryTurn(t *testing.T, agentName string, enabled bool) bool {
+// newOnDemandEngine is newSatisfactionEngine with no always-on skills, the
+// default a fresh config gives.
+func newOnDemandEngine(t *testing.T, skills []skill.Skill) *Engine {
 	t.Helper()
-	sched := scheduler.New(testLogger(), nil)
-	registerSchedule(t, sched, "weekly", "review", agentName, enabled)
-	e := newSatisfactionEngine(t, nil, []skill.Skill{skilltest.New("review", "Weekly review", nil, reviewBody)}, nil)
-	e.SetScheduler(sched)
+	e := newSatisfactionEngine(t, nil, skills, nil)
+	e.SetAlwaysOnSkills(nil)
+	return e
+}
+
+func TestSkillMatch_TriggerlessSkillIsOnDemand(t *testing.T) {
+	e := newOnDemandEngine(t, []skill.Skill{skilltest.New("review", "Weekly review", nil, reviewBody)})
+
+	prompt := promptFor(e, "hi")
+	if strings.Contains(prompt, reviewBody) {
+		t.Error("on-demand skill body injected into an ordinary turn")
+	}
+	if !strings.Contains(indexOf(prompt), "- review (on demand): Weekly review") {
+		t.Errorf("on-demand skill not listed with its description:\n%s", indexOf(prompt))
+	}
 
 	msg := satisfactionMessage("index", "")
 	msg.SkillName = "review"
 	if !strings.Contains(e.buildSystemPrompt(nil, msg, nil).prompt, reviewBody) {
-		t.Error("body missing on the scheduled turn")
-	}
-	return strings.Contains(promptFor(e, "hi"), reviewBody)
-}
-
-func TestSkillMatch_TriggerlessSkillWithSchedule_NotAmbient(t *testing.T) {
-	if reviewInOrdinaryTurn(t, "default", true) {
-		t.Error("scheduled skill body injected into an ordinary turn")
+		t.Error("body missing on the turn a schedule names the skill")
 	}
 }
 
-func TestSkillMatch_TriggerlessSkillWithPausedSchedule_NotAmbient(t *testing.T) {
-	if reviewInOrdinaryTurn(t, "default", false) {
-		t.Error("pausing the schedule made the skill ambient")
+func TestSkillMatch_CommandTurnInjectsWithoutLoad(t *testing.T) {
+	e := newOnDemandEngine(t, []skill.Skill{skilltest.New("review", "Weekly review", []string{"command:review"}, reviewBody)})
+	if strings.Contains(promptFor(e, "hi"), reviewBody) {
+		t.Error("command skill body injected into an ordinary turn")
+	}
+	if !strings.Contains(promptFor(e, "/review now"), reviewBody) {
+		t.Error("body missing on the command turn")
 	}
 }
 
-func TestSkillMatch_TriggerlessSkillWithOtherAgentsSchedule_Ambient(t *testing.T) {
-	if !reviewInOrdinaryTurn(t, "someone-else", true) {
-		t.Error("another agent's schedule should not count")
+func TestSkillMatch_AlwaysOnSkillInEveryTurn(t *testing.T) {
+	e := newOnDemandEngine(t, []skill.Skill{
+		skilltest.New("tone", "Speak plainly", nil, reviewBody),
+		skilltest.New("other", "Something else", nil, "OTHER-BODY"),
+	})
+	e.SetAlwaysOnSkills([]string{"tone"})
+
+	for _, text := range []string{"hi", "/unknown", "something else"} {
+		prompt := promptFor(e, text)
+		if !strings.Contains(prompt, reviewBody) {
+			t.Errorf("%q: always-on body missing", text)
+		}
+		if strings.Contains(prompt, "OTHER-BODY") {
+			t.Errorf("%q: unlisted skill body injected", text)
+		}
+	}
+	if !strings.Contains(indexOf(promptFor(e, "hi")), "- tone (always on): Speak plainly") {
+		t.Errorf("always-on line wrong:\n%s", indexOf(promptFor(e, "hi")))
 	}
 }

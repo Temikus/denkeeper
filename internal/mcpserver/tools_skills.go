@@ -214,7 +214,7 @@ func (s *Server) handleSkillCreate(ctx context.Context, _ *mcp.CallToolRequest, 
 	}
 
 	payload := configmcp.BuildSkillPayload(input.Name, input.Description, input.Version, input.Triggers, input.Body, input.MaxToolRounds, input.MaxOutputTokens, input.RequiresTools)
-	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), input.Agent, nil, payload)
+	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), s.alwaysOnSkills(input.Agent), input.Agent, nil, payload)
 	if err != nil {
 		return toolError(err.Error()), nil, nil
 	}
@@ -289,7 +289,7 @@ func (s *Server) buildSkillUpdate(newName string, existing skill.Skill, input sk
 	if err != nil {
 		return "", nil, fmt.Errorf("building skill: %w", err)
 	}
-	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), input.Agent, &existing, payload)
+	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), s.alwaysOnSkills(input.Agent), input.Agent, &existing, payload)
 	if err != nil {
 		return "", nil, err
 	}
@@ -463,4 +463,16 @@ func (s *Server) scheduleLookup() configmcp.ScheduleLookup {
 		return nil
 	}
 	return s.deps.Scheduler
+}
+
+// alwaysOnSkills returns agentName's always_on_skills set, or nil when the
+// agent is not running.
+func (s *Server) alwaysOnSkills(agentName string) map[string]bool {
+	if s.deps.Dispatcher == nil {
+		return nil
+	}
+	if e := s.deps.Dispatcher.Agent(agentName); e != nil {
+		return e.AlwaysOnSkills()
+	}
+	return nil
 }

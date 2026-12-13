@@ -196,7 +196,7 @@ func (s *Server) handleCreateSkill(w http.ResponseWriter, r *http.Request) {
 	}
 
 	payload := configmcp.BuildSkillPayload(input.Name, input.Description, version, input.Triggers, input.Body, input.MaxToolRounds, input.MaxOutputTokens, input.RequiresTools)
-	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), agentName, nil, payload)
+	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), s.alwaysOnSkills(agentName), agentName, nil, payload)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
@@ -330,7 +330,7 @@ func (s *Server) buildSkillUpdate(agentName, newName string, existing skill.Skil
 	if err != nil {
 		return "", nil, skillRenderStatus(err), fmt.Errorf("building skill: %w", err)
 	}
-	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), agentName, &existing, payload)
+	warnings, err := configmcp.LintSkillWrite(s.scheduleLookup(), s.alwaysOnSkills(agentName), agentName, &existing, payload)
 	if err != nil {
 		return "", nil, http.StatusBadRequest, err
 	}
@@ -404,4 +404,16 @@ func (s *Server) handleDeleteSkill(w http.ResponseWriter, r *http.Request) {
 
 	s.logger.Info("skill deleted via API", "agent", agentName, "name", skillName)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// alwaysOnSkills returns agentName's always_on_skills set, or nil when the
+// agent is not running.
+func (s *Server) alwaysOnSkills(agentName string) map[string]bool {
+	if s.deps.Dispatcher == nil {
+		return nil
+	}
+	if e := s.deps.Dispatcher.Agent(agentName); e != nil {
+		return e.AlwaysOnSkills()
+	}
+	return nil
 }

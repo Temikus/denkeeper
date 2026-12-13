@@ -3,10 +3,10 @@ import { render, screen, fireEvent } from '@testing-library/svelte'
 
 const SkillInvocation = (await import('../SkillInvocation.svelte')).default
 
-// Scheduled and ambient skills are identical in frontmatter — scheduled_by is
+// Scheduled and on-demand skills are identical in frontmatter — scheduled_by is
 // the difference, and it comes from [[schedules]].
 const scheduled = { name: 'hello', agent: 'default', triggers: [], scheduled_by: ['nightly'] }
-const ambient = { name: 'hello', agent: 'default', triggers: [] }
+const onDemand = { name: 'hello', agent: 'default', triggers: [] }
 const commanded = { name: 'inbox-triage', agent: 'pamela', triggers: ['command:triage'] }
 
 describe('SkillInvocation', () => {
@@ -21,10 +21,10 @@ describe('SkillInvocation', () => {
     expect(screen.getByText('nightly')).toBeInTheDocument()
   })
 
-  // The bug this replaced: no triggers was read as "scheduled", so an ambient
+  // The bug this replaced: no triggers was read as "scheduled", so an on-demand
   // skill was previewed with a header it never receives.
   test('a skill with no triggers and no schedule defaults to a chat message', () => {
-    render(SkillInvocation, { props: { skill: ambient, onrun: vi.fn() } })
+    render(SkillInvocation, { props: { skill: onDemand, onrun: vi.fn() } })
 
     expect(screen.getByText('As a chat message')).toHaveClass('active')
     expect(screen.getByPlaceholderText(/summarise what happened/)).toBeInTheDocument()

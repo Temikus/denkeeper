@@ -129,6 +129,7 @@ api_key = "YOUR_OPENROUTER_API_KEY"
 # # llm_model  = "anthropic/claude-sonnet-4-20250514"   # optional override
 # # session_tier = "supervised"                          # optional override
 # # skill_index = false                                  # drop the skill list from this agent's prompt
+# # always_on_skills = ["tone"]                          # bodies in every turn; other skills load on demand
 # #
 # # Tools listed here skip the entire approval chain (auto-approve rules →
 # # supervisor → human) for this agent. Only meaningful on the "supervised"

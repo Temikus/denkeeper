@@ -32,11 +32,11 @@ func SchedulesForSkill(sched ScheduleLookup, agent, skillName string) []string {
 }
 
 // LintSkillWrite checks a skill payload before any surface writes it for
-// agent. prior is the skill being replaced (nil on create). A non-nil error
-// rejects the write; warnings are for the caller's result. A payload that
-// doesn't parse is left for the write path to reject, so its error message is
-// unchanged.
-func LintSkillWrite(sched ScheduleLookup, agent string, prior *skill.Skill, payload string) ([]string, error) {
+// agent. alwaysOn is the agent's always_on_skills set. prior is the skill being
+// replaced (nil on create). A non-nil error rejects the write; warnings are for
+// the caller's result. A payload that doesn't parse is left for the write path
+// to reject, so its error message is unchanged.
+func LintSkillWrite(sched ScheduleLookup, alwaysOn map[string]bool, agent string, prior *skill.Skill, payload string) ([]string, error) {
 	next, err := skill.ParseFile("(payload)", []byte(payload))
 	if err != nil {
 		return nil, nil
@@ -45,10 +45,9 @@ func LintSkillWrite(sched ScheduleLookup, agent string, prior *skill.Skill, payl
 		return nil, fmt.Errorf("skills no longer carry schedule: triggers (%s): a schedule names the skill it runs, so set the schedule's skill instead", strings.Join(raw, ", "))
 	}
 
-	if prior != nil && prior.Name != next.Name {
-		if names := SchedulesForSkill(sched, agent, prior.Name); len(names) > 0 {
-			return nil, fmt.Errorf("schedules still run %q (%s): point them at %q with schedule_update first, or the renamed skill would lose its schedules", prior.Name, strings.Join(names, ", "), next.Name)
-		}
+	renamed := prior != nil && prior.Name != next.Name
+	if err := checkRename(sched, alwaysOn, agent, prior, next.Name); err != nil {
+		return nil, err
 	}
 
 	scheduled := len(SchedulesForSkill(sched, agent, next.Name)) > 0
@@ -58,17 +57,32 @@ func LintSkillWrite(sched ScheduleLookup, agent string, prior *skill.Skill, payl
 	}
 	if prior != nil {
 		if dropped := scheduleTriggers(prior); len(dropped) > 0 {
-			w := fmt.Sprintf("removed %s: a schedule names the skill it runs, and scheduled_by lists them", strings.Join(dropped, ", "))
-			if len(next.ParsedTriggers) == 0 && !scheduled {
-				w += "; with no trigger and no schedule, this skill now runs on every turn"
-			}
-			warnings = append(warnings, w)
+			warnings = append(warnings, fmt.Sprintf("removed %s: a schedule names the skill it runs, and scheduled_by lists them", strings.Join(dropped, ", ")))
 		}
+	}
+	if alwaysOn[next.Name] && (prior == nil || renamed) {
+		warnings = append(warnings, fmt.Sprintf("%q is in this agent's always_on_skills, so its body goes into every turn", next.Name))
 	}
 	if next.MaxToolRounds == 0 && scheduled {
 		warnings = append(warnings, "scheduled skill has no max_tool_rounds; unattended runs are bounded only by the agent's round limit")
 	}
 	return warnings, nil
+}
+
+// checkRename refuses renaming a skill that schedules or always_on_skills
+// still name, since both would keep pointing at the old name.
+func checkRename(sched ScheduleLookup, alwaysOn map[string]bool, agent string, prior *skill.Skill, to string) error {
+	if prior == nil || prior.Name == to {
+		return nil
+	}
+	from := prior.Name
+	if names := SchedulesForSkill(sched, agent, from); len(names) > 0 {
+		return fmt.Errorf("schedules still run %q (%s): point them at %q with schedule_update first, or the renamed skill would lose its schedules", from, strings.Join(names, ", "), to)
+	}
+	if alwaysOn[from] {
+		return fmt.Errorf("%q is in this agent's always_on_skills, which only the operator can edit: ask them to list %q there first, or the renamed skill would drop out of every turn", from, to)
+	}
+	return nil
 }
 
 // scheduleTriggers returns s's schedule: triggers as written.
@@ -116,21 +130,10 @@ func (s *Server) scheduleLookup() ScheduleLookup {
 	return s.deps.Sched
 }
 
-// UnscheduleWarning returns a warning when deleting entry leaves its skill
-// with no trigger and no other schedule, so it runs on every turn. Call it
-// before the delete. getSkill looks a skill up on entry.Agent.
-func UnscheduleWarning(sched ScheduleLookup, entry scheduler.Entry, getSkill func(string) (skill.Skill, bool)) string {
-	if entry.Skill == "" || getSkill == nil {
-		return ""
+// alwaysOnSkills returns the agent's always_on_skills set, or nil.
+func (s *Server) alwaysOnSkills() map[string]bool {
+	if s.deps.AlwaysOnSkills == nil {
+		return nil
 	}
-	sk, ok := getSkill(entry.Skill)
-	if !ok || len(sk.ParsedTriggers) > 0 {
-		return ""
-	}
-	for _, name := range SchedulesForSkill(sched, entry.Agent, entry.Skill) {
-		if name != entry.Name {
-			return ""
-		}
-	}
-	return fmt.Sprintf("skill %q has no trigger and no other schedule, so without %q it runs on every turn; pause the schedule instead, or give the skill a command: trigger", entry.Skill, entry.Name)
+	return s.deps.AlwaysOnSkills()
 }

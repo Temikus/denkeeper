@@ -286,7 +286,7 @@ When triggered, compile a briefing with:
 3. Any pending reminders
 ```
 
-Place skill files in `~/.denkeeper/skills/` (configurable via `[agent] skills_dir`). Subdirectories with a `SKILL.md` file are also supported. Skills with `triggers` are only injected when matched; skills without triggers are always included, unless one of the agent's schedules names them (paused schedules included), in which case they run only when it fires. Each turn's prompt also lists every skill's name and triggers, plus the first line of its description for skills that are not always on, so the agent knows about skills a message did not trigger. The list is capped at 8,000 bytes: past that, descriptions and then entries that do not fit are left out and the agent is pointed to `skill_list`. Set `[skills] index = false` to turn it off. Skills do not name their schedules: a `[[schedules]]` entry's `skill` field does, a skill write refuses a `schedule:` trigger, and any edit removes one an older skill still has.
+Place skill files in `~/.denkeeper/skills/` (configurable via `[agent] skills_dir`). Subdirectories with a `SKILL.md` file are also supported. Each turn's prompt lists every skill's name, triggers and the first line of its description. A skill's body is injected when its command is sent or a schedule names it, and otherwise the agent loads it with `skill_load` when a request fits the description. To put a skill's body in every turn, list it in the agent's `always_on_skills`. The list is capped at 8,000 bytes: past that, descriptions and then entries that do not fit are left out and the agent is pointed to `skill_list`. Set `[skills] index = false` to turn it off. Skills do not name their schedules: a `[[schedules]]` entry's `skill` field does, a skill write refuses a `schedule:` trigger, and any edit removes one an older skill still has.
 
 Agent-specific skills in `<persona_dir>/skills/` override global skills of the same name.
 
@@ -364,7 +364,7 @@ A skill fires three ways and only one of them involves a message, so the skill e
 |---|---|---|
 | `schedule` | the scheduler's `[Scheduled: …]` fire-time header, with the skill named | skills a schedule runs — no user message exists |
 | `command` | the skill's own `command:` trigger, plus optional `args` | skills invoked by typing `/name` |
-| `message` | an ordinary chat turn from `message` | ambient skills that ride along on normal conversation |
+| `message` | an ordinary chat turn from `message` | on-demand skills the agent loads during normal conversation |
 
 Omit `mode` and it is inferred from the skill's triggers, so the default is always the entry point the skill actually has. Only `schedule` names the skill (which forces its body to be injected); `command` and `message` leave it unnamed so ordinary trigger matching runs — which means a command preview exercises the trigger, not just the body.
 

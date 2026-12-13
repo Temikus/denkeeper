@@ -217,7 +217,7 @@ func TestOps_LeaveOutOtherAgentsConversation(t *testing.T) {
 
 func TestOpsSkillUsage_RunOwnership(t *testing.T) {
 	store := opsStore(t)
-	// Scheduled skill plus an ambient match: the scheduled one owns the turn.
+	// Scheduled skill plus an always-on match: the scheduled one owns the turn.
 	seedOpsTurn(t, store, opsTurn{agent: "pamela", conv: "c1", model: "m", cost: 0.1, skills: []SkillUsageRecord{
 		{SkillName: "heartbeat", MatchType: "schedule"}, {SkillName: "tone", MatchType: "always"}}})
 	// A lone match owns its turn.

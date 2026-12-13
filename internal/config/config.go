@@ -794,6 +794,11 @@ type AgentInstanceConfig struct {
 	// SkillIndex overrides [skills] index for this agent. nil inherits it.
 	SkillIndex *bool `toml:"skill_index"`
 
+	// AlwaysOnSkills names skills whose full body goes into every turn. Every
+	// other skill is listed by name and description, and the agent loads its
+	// body with skill_load. Operator-only: agents cannot change this list.
+	AlwaysOnSkills []string `toml:"always_on_skills"`
+
 	// BrowserURLAllowlist overrides the global browser URL allowlist for this agent.
 	// If set, only these domains are reachable. Supports wildcards: "*.example.com".
 	BrowserURLAllowlist []string `toml:"browser_url_allowlist"`
@@ -3251,6 +3256,10 @@ func validateAgents(agents []AgentInstanceConfig, sessionTier string) (map[strin
 			return nil, err
 		}
 
+		if err := validateAlwaysOnSkills(a); err != nil {
+			return nil, err
+		}
+
 		if err := validateAgentBindings(a, wildcards); err != nil {
 			return nil, err
 		}
@@ -3276,6 +3285,22 @@ func validateAgentCounts(a AgentInstanceConfig) error {
 	}
 	if a.SupervisorMaxArgsBytes < 0 {
 		return fmt.Errorf("config: agent %q: supervisor_max_args_bytes must be >= 0 (0 = default)", a.Name)
+	}
+	return nil
+}
+
+// validateAlwaysOnSkills checks syntax only. A name no loaded skill has is
+// warned about when the agent is wired, since skills load after config.
+func validateAlwaysOnSkills(a AgentInstanceConfig) error {
+	seen := make(map[string]bool, len(a.AlwaysOnSkills))
+	for i, name := range a.AlwaysOnSkills {
+		if strings.TrimSpace(name) == "" {
+			return fmt.Errorf("config: agent %q: always_on_skills[%d]: skill name must not be empty", a.Name, i)
+		}
+		if seen[name] {
+			return fmt.Errorf("config: agent %q: always_on_skills[%d]: duplicate skill name %q", a.Name, i, name)
+		}
+		seen[name] = true
 	}
 	return nil
 }

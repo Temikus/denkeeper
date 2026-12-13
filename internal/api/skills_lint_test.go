@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -106,33 +104,5 @@ func TestUpdateSkill_BodyChangedVersionKept_Warns(t *testing.T) {
 	}
 	if w := decodeWarnings(t, rec); len(w) != 1 || !strings.Contains(w[0], "version") {
 		t.Errorf("warnings = %q, want one version warning", w)
-	}
-}
-
-func TestDeleteSchedule_LastScheduleOfTriggerlessSkill_Warns(t *testing.T) {
-	deps := testDepsWithSkillsDir(t)
-	deps.ConfigPath = filepath.Join(t.TempDir(), "denkeeper.toml")
-	if err := os.WriteFile(deps.ConfigPath, nil, 0o600); err != nil {
-		t.Fatalf("writing config: %v", err)
-	}
-	if err := deps.Scheduler.Register(scheduler.Config{
-		Name: "weekly-review", Type: string(scheduler.ScheduleTypeAgent),
-		Agent: "default", Schedule: "@weekly", Skill: "review",
-	}, func(scheduler.Entry) {}); err != nil {
-		t.Fatalf("registering schedule: %v", err)
-	}
-	srv := New(testConfig(allScopesKey()), deps, testLogger())
-	if rec := lintSkillRequest(t, srv, http.MethodPost, "/api/v1/skills/default",
-		`{"name":"review","body":"Review skills.","max_tool_rounds":5}`); rec.Code != http.StatusCreated {
-		t.Fatalf("create: status = %d; body: %s", rec.Code, rec.Body.String())
-	}
-
-	rec := lintSkillRequest(t, srv, http.MethodDelete, "/api/v1/schedules/weekly-review", "")
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
-	}
-	if w := decodeWarnings(t, rec); len(w) != 1 || !strings.Contains(w[0], "every turn") {
-		t.Errorf("warnings = %q, want one every-turn warning", w)
 	}
 }

@@ -19,6 +19,12 @@ import (
 // seeded with existing (nil = empty).
 func newLintServer(t *testing.T, existing *skill.Skill) (*mcp.ClientSession, *configmcp.Deps) {
 	t.Helper()
+	return newLintServerAlwaysOn(t, existing, nil)
+}
+
+// newLintServerAlwaysOn is newLintServer for an agent with always_on_skills.
+func newLintServerAlwaysOn(t *testing.T, existing *skill.Skill, alwaysOn map[string]bool) (*mcp.ClientSession, *configmcp.Deps) {
+	t.Helper()
 	var mu sync.RWMutex
 	skills := map[string]skill.Skill{}
 	if existing != nil {
@@ -27,6 +33,9 @@ func newLintServer(t *testing.T, existing *skill.Skill) (*mcp.ClientSession, *co
 	return newTestServer(t, func(d *configmcp.Deps) {
 		if err := os.MkdirAll(d.AgentSkillsDir, 0o755); err != nil {
 			t.Fatalf("creating skills dir: %v", err)
+		}
+		if alwaysOn != nil {
+			d.AlwaysOnSkills = func() map[string]bool { return alwaysOn }
 		}
 		d.GetSkill = func(name string) (skill.Skill, bool) {
 			mu.RLock()
@@ -194,23 +203,6 @@ func TestSkillUpdate_ResentScheduleTrigger_Removed(t *testing.T) {
 	}
 }
 
-func TestSkillUpdate_UnscheduledSkillLosingOnlyTrigger_WarnsEveryTurn(t *testing.T) {
-	existing := skilltest.NewVersioned("review", "", "1.0.0", []string{"schedule:weekly-review"}, "Review skills.")
-	session, _ := newLintServer(t, &existing)
-
-	text, isErr := callTool(t, session, "skill_update", map[string]any{
-		"name":    "review",
-		"body":    "Review skills carefully.",
-		"version": "1.1.0",
-	})
-	if isErr {
-		t.Fatalf("unexpected error: %s", text)
-	}
-	if !strings.Contains(text, "every turn") {
-		t.Errorf("expected an every-turn warning: %s", text)
-	}
-}
-
 func TestSkillUpdate_NewScheduleTrigger_Rejected(t *testing.T) {
 	existing := skilltest.NewVersioned("review", "", "1.0.0", []string{"schedule:weekly-review"}, "Review skills.")
 	session, deps := newLintServer(t, &existing)
@@ -294,48 +286,8 @@ func TestSkillPatch_VersionKept_Warns(t *testing.T) {
 	}
 }
 
-// deleteWarned deletes "weekly-review" from a skill with the given triggers,
-// optionally leaving a paused second schedule, and reports whether the
-// result warns that the skill now runs on every turn.
-func deleteWarned(t *testing.T, triggers []string, secondSchedule bool) bool {
-	t.Helper()
-	existing := skilltest.NewVersioned("review", "", "1.0.0", triggers, "Review skills.")
-	session, deps := newLintServer(t, &existing)
-	registerSchedule(t, deps.Sched, "weekly-review", "test-agent", true)
-	if secondSchedule {
-		registerSchedule(t, deps.Sched, "paused-review", "test-agent", false)
-	}
-
-	text, isErr := callTool(t, session, "schedule_delete", map[string]any{"name": "weekly-review"})
-	if isErr {
-		t.Fatalf("unexpected error: %s", text)
-	}
-	if _, ok := deps.Sched.GetEntry("weekly-review"); ok {
-		t.Error("schedule not deleted")
-	}
-	return strings.Contains(text, "every turn")
-}
-
-func TestScheduleDelete_LastScheduleOfTriggerlessSkill_Warns(t *testing.T) {
-	if !deleteWarned(t, nil, false) {
-		t.Error("expected an every-turn warning")
-	}
-}
-
-func TestScheduleDelete_AnotherScheduleLeft_NoWarning(t *testing.T) {
-	if deleteWarned(t, nil, true) {
-		t.Error("a paused schedule still names the skill")
-	}
-}
-
-func TestScheduleDelete_SkillWithCommandTrigger_NoWarning(t *testing.T) {
-	if deleteWarned(t, []string{"command:review"}, false) {
-		t.Error("a command-triggered skill is not ambient")
-	}
-}
-
 // Renaming a skill that schedules still run would leave them firing at the old
-// name and turn the renamed trigger-less skill ambient.
+// name.
 func TestSkillUpdate_RenameScheduledSkill_Rejected(t *testing.T) {
 	existing := skilltest.NewVersioned("review", "", "1.0.0", nil, "Review skills.")
 	session, deps := newLintServer(t, &existing)
@@ -357,5 +309,36 @@ func TestSkillUpdate_RenameUnscheduledSkill_Allowed(t *testing.T) {
 
 	if text, isErr := callTool(t, session, "skill_update", map[string]any{"name": "review", "new_name": "weekly"}); isErr {
 		t.Fatalf("unexpected refusal: %s", text)
+	}
+}
+
+// Only the operator edits always_on_skills, so a rename would silently drop
+// the skill out of every turn.
+func TestSkillUpdate_RenameAlwaysOnSkill_Rejected(t *testing.T) {
+	existing := skilltest.NewVersioned("review", "", "1.0.0", nil, "Review skills.")
+	session, deps := newLintServerAlwaysOn(t, &existing, map[string]bool{"review": true})
+
+	text, isErr := callTool(t, session, "skill_update", map[string]any{"name": "review", "new_name": "weekly"})
+	if !isErr || !strings.Contains(text, "always_on_skills") {
+		t.Fatalf("expected the always-on refusal, got: %s", text)
+	}
+	if _, err := os.Stat(filepath.Join(deps.AgentSkillsDir, "weekly.md")); !os.IsNotExist(err) {
+		t.Errorf("refused rename wrote the new file (stat err = %v)", err)
+	}
+}
+
+func TestSkillCreate_AlwaysOnName_Warns(t *testing.T) {
+	session, _ := newLintServerAlwaysOn(t, nil, map[string]bool{"tone": true})
+
+	text, isErr := callTool(t, session, "skill_create", map[string]any{"name": "tone", "body": "Speak plainly."})
+	if isErr {
+		t.Fatalf("unexpected refusal: %s", text)
+	}
+	if !strings.Contains(text, "every turn") {
+		t.Errorf("expected an every-turn warning: %s", text)
+	}
+	text, _ = callTool(t, session, "skill_update", map[string]any{"name": "tone", "description": "Plain words.", "version": "1.0.1"})
+	if strings.Contains(text, "every turn") {
+		t.Errorf("an edit that keeps the name should not repeat the warning: %s", text)
 	}
 }

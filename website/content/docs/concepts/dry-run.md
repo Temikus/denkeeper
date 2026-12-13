@@ -67,7 +67,7 @@ The distinction matters most for `command`: because trigger matching actually ru
 Omit `mode` and it is inferred — an explicit `message` implies message semantics, otherwise a `command:` trigger or a `[[schedules]]` entry naming the skill decides, defaulting to `message`.
 
 {{< callout context="note" >}}
-The inference consults the **scheduler**, not the skill's frontmatter, because frontmatter cannot distinguish the two cases. A skill with no triggers is *ambient* — it matches every turn and reads your own text. It is scheduled only if a `[[schedules]]` entry names it.
+The inference consults the **scheduler**, not the skill's frontmatter, because frontmatter cannot distinguish the two cases. A skill with no triggers is *on demand*: on an ordinary turn the agent loads it with `skill_load`, which runs in a preview because it only reads. It is scheduled only if a `[[schedules]]` entry names it.
 
 `GET /api/v1/skills` reports `scheduled_by` for exactly this reason; it is the only signal the dashboard has for preselecting the right mode.
 {{< /callout >}}

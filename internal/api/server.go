@@ -923,8 +923,8 @@ func (s *Server) handleSkills(w http.ResponseWriter, _ *http.Request) {
 		SubFiles    []string `json:"sub_files,omitempty"`
 		Agent       string   `json:"agent"`
 		// ScheduledBy names the schedules that fire this skill. Absent means
-		// nothing does: with no command: trigger either, the skill is ambient
-		// and rides along on an ordinary turn.
+		// nothing does: with no command: trigger either, the skill runs only
+		// when it is always on or the agent loads it with skill_load.
 		ScheduledBy []string `json:"scheduled_by,omitempty"`
 	}
 
