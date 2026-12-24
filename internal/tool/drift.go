@@ -311,22 +311,33 @@ func (m *Manager) RepinTools(ctx context.Context, server string, tools []string)
 		}, map[string]any{"server": server, "tool": p.Tool, "hashes": p.Hashes})
 	}
 	m.logger.Info("re-pinned MCP tool descriptors", "server", server, "tools", names)
-
-	m.mu.RLock()
-	session := sc.session
-	m.mu.RUnlock()
-	if session == nil {
-		// Not connected: the next connect compares against the new pins.
-		return names, nil
-	}
-	list, err := m.listTools(ctx, sc)
-	if err != nil {
-		// Pins are saved; the next health probe re-installs the list.
-		m.logger.Warn("re-pinned, but re-listing tools failed", "server", server, "error", err)
-		return names, nil
-	}
-	m.installTools(ctx, sc, list, true)
+	m.reinstallAfterRepin(ctx, server)
 	return names, nil
+}
+
+// reinstallAfterRepin re-lists and re-installs server's tools against the
+// new pins. It uses the conn registered now, which a restart may have
+// replaced since the drift was read.
+func (m *Manager) reinstallAfterRepin(ctx context.Context, server string) {
+	m.mu.Lock()
+	live, ok := m.servers[server]
+	connected := ok && live.session != nil
+	if ok {
+		// Forget the installed hashes, so the next probe re-installs even
+		// when the list below fails and the server's list is unchanged.
+		live.digests = nil
+	}
+	m.mu.Unlock()
+	if !connected {
+		// Not connected: the next connect compares against the new pins.
+		return
+	}
+	list, err := m.listTools(ctx, live)
+	if err != nil {
+		m.logger.Warn("re-pinned, but re-listing tools failed; the next probe retries", "server", server, "error", err)
+		return
+	}
+	m.installTools(ctx, live, list, true)
 }
 
 // ForgetPins deletes server's pins. Called when a server is added or removed,

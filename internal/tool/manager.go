@@ -797,6 +797,16 @@ func (m *Manager) installTools(ctx context.Context, sc *serverConn, tools []*mcp
 		m.logger.Debug("discovered tool", "server", sc.name, "tool", tool.Name)
 	}
 
+	// A probe of a conn that has since been replaced must not write pins:
+	// the replacement would then take them as already trusted.
+	if onlyLive {
+		m.mu.RLock()
+		live := m.servers[sc.name] == sc
+		m.mu.RUnlock()
+		if !live {
+			return
+		}
+	}
 	pinned := m.reconcilePins(ctx, sc, tools)
 
 	m.mu.Lock()

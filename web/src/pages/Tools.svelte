@@ -897,7 +897,7 @@
               {/if}
             </div>
           {/each}
-          <p class="hint">Open "View tools" to see the new schemas. To only warn about changes on this server, set pin_descriptors = false under [tools.{t.name}] in denkeeper.toml.</p>
+          <p class="hint">Open "View tools" to see the new input schema; output schema changes are not shown there. To only warn about changes on this server, set pin_descriptors = false under [tools.{t.name}] in denkeeper.toml.</p>
         </div>
       {/if}
     {/snippet}

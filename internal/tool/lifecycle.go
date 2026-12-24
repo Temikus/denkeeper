@@ -122,7 +122,6 @@ func (lm *LifecycleManager) RemoveTool(ctx context.Context, name string) error {
 
 	// Clean up OAuth token if present.
 	lm.toolMgr.CleanupOAuthToken(name)
-	lm.toolMgr.ForgetPins(ctx, name)
 
 	if err := lm.toolMgr.UnregisterServer(name); err != nil {
 		return fmt.Errorf("unregistering tool %q: %w", name, err)
@@ -131,6 +130,9 @@ func (lm *LifecycleManager) RemoveTool(ctx context.Context, name string) error {
 	if err := removeToolFromConfig(lm.configPath, name); err != nil {
 		return fmt.Errorf("removing tool %q from config: %w", name, err)
 	}
+	// Only once the config no longer names it, so a failed removal keeps
+	// the server's pins for its next start.
+	lm.toolMgr.ForgetPins(ctx, name)
 
 	lm.logger.Info("tool removed", "name", name)
 	return nil
@@ -430,7 +432,6 @@ func (lm *LifecycleManager) RemovePlugin(ctx context.Context, name string) error
 	// Plugins never authenticate via OAuth, but a token row orphaned by an
 	// old same-named tool may exist; clear it so the name is clean for reuse.
 	lm.toolMgr.CleanupOAuthToken(name)
-	lm.toolMgr.ForgetPins(ctx, name)
 
 	// Try to unregister from tool manager (may not be there if no tools capability).
 	_ = lm.toolMgr.UnregisterServer(name)
@@ -438,6 +439,7 @@ func (lm *LifecycleManager) RemovePlugin(ctx context.Context, name string) error
 	if err := removePluginFromConfig(lm.configPath, name); err != nil {
 		return fmt.Errorf("removing plugin %q from config: %w", name, err)
 	}
+	lm.toolMgr.ForgetPins(ctx, name)
 
 	delete(lm.plugins, name)
 	lm.logger.Info("plugin removed", "name", name)
