@@ -321,6 +321,48 @@ func TestEffector_Revert_RestoresPriorBytesByteIdentical(t *testing.T) {
 	}
 }
 
+// TestEffector_Following_JournalsUnderRenamedAgent pins #671: the config MCP
+// writer outlives an agent rename, so edits before and after it must form one
+// journal under the new name.
+func TestEffector_Following_JournalsUnderRenamedAgent(t *testing.T) {
+	ctx := context.Background()
+	store := newStore(t)
+	sa := newFakeSkills(t)
+	name := "old"
+	e := skilleffect.NewFollowing(store, func() string { return name }, testLogger())
+
+	seed(t, e, sa, "greet", "1.0.0", "v1")
+	if err := e.Update(ctx, sa, "t1", "greet", payloadFor("greet", "2.0.0", "v2"), agent.SkillActorSelf, 0); err != nil {
+		t.Fatalf("update before rename: %v", err)
+	}
+
+	name = "new"
+	if err := store.RenameSkillRevisionsAgent(ctx, "old", "new"); err != nil {
+		t.Fatalf("renaming journal: %v", err)
+	}
+	if err := e.Update(ctx, sa, "t2", "greet", payloadFor("greet", "3.0.0", "v3"), agent.SkillActorSelf, 0); err != nil {
+		t.Fatalf("update after rename: %v", err)
+	}
+
+	if rev, err := store.LatestSkillRevision(ctx, "old", "greet"); err != nil || rev != nil {
+		t.Errorf("revision left under old name: %+v, err %v", rev, err)
+	}
+	if rev, err := store.LatestSkillRevision(ctx, "new", "greet"); err != nil || rev == nil || rev.PriorVersion != "2.0.0" {
+		t.Fatalf("latest under new name = %+v, err %v; want the 2.0.0 -> 3.0.0 update", rev, err)
+	}
+
+	// Two reverts step back past the rename to the pre-rename edit's prior state.
+	if _, err := e.RevertTransition(ctx, sa, "t2", 0); err != nil {
+		t.Fatalf("reverting post-rename edit: %v", err)
+	}
+	if _, err := e.RevertTransition(ctx, sa, "t1", 0); err != nil {
+		t.Fatalf("reverting pre-rename edit: %v", err)
+	}
+	if sk, _ := sa.GetSkill("greet"); sk.Version != "1.0.0" {
+		t.Errorf("version after both reverts = %q, want 1.0.0", sk.Version)
+	}
+}
+
 // TestEffector_Revert_DeletedSkillIsRecreated covers the delete inverse.
 func TestEffector_Revert_DeletedSkillIsRecreated(t *testing.T) {
 	store := newStore(t)

@@ -107,6 +107,45 @@ func TestAgentConfig_RenameAgent(t *testing.T) {
 	}
 }
 
+// A rename must carry the skill undo journal with it, or skill_revert and the
+// self-edited mark lose every edit made before it (#671).
+func TestAgentConfig_RenameAgent_MovesSkillJournal(t *testing.T) {
+	h := NewHarness(t, &HarnessOpts{
+		Agents: []agentSetup{
+			{Name: "default", Tier: "supervised", Adapters: []string{"telegram"}},
+			{Name: "work", Tier: "autonomous", Adapters: []string{"discord"}},
+		},
+	})
+	ctx := context.Background()
+	for _, a := range []string{"work", "default"} {
+		if _, err := h.Memory.AppendSkillRevision(ctx, agent.SkillRevision{
+			Agent: a, TransitionID: "t-" + a, Op: agent.SkillOpUpdate,
+			SkillName: "greet", Actor: agent.SkillActorSelf,
+		}); err != nil {
+			t.Fatalf("seeding revision for %s: %v", a, err)
+		}
+	}
+
+	rec := h.Do(h.AuthedRequest(http.MethodPatch, "/api/v1/agents/work", map[string]any{"name": "personal"}))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	for agentName, wantTID := range map[string]string{"personal": "t-work", "work": "", "default": "t-default"} {
+		rev, err := h.Memory.LatestSkillRevision(ctx, agentName, "greet")
+		if err != nil {
+			t.Fatalf("reading %s: %v", agentName, err)
+		}
+		got := ""
+		if rev != nil {
+			got = rev.TransitionID
+		}
+		if got != wantTID {
+			t.Errorf("latest revision for %q = %q, want %q", agentName, got, wantTID)
+		}
+	}
+}
+
 // Renaming a supervisor must carry every reference with it: the reviewing
 // agent's supervisor and a channel pointing at it, on disk and in memory.
 func TestAgentConfig_RenameSupervisor_RewritesRefs(t *testing.T) {

@@ -1611,6 +1611,16 @@ func (s *SQLiteMemoryStore) TransitionSkillRevisions(ctx context.Context, agent,
 	return revs, nil
 }
 
+// RenameSkillRevisionsAgent moves an agent's journal to its new name, so
+// skill_revert and the self-edited mark still see edits made before a rename.
+func (s *SQLiteMemoryStore) RenameSkillRevisionsAgent(ctx context.Context, oldName, newName string) error {
+	if _, err := s.db.ExecContext(ctx,
+		`UPDATE skill_revisions SET agent = ? WHERE agent = ?`, newName, oldName); err != nil {
+		return fmt.Errorf("renaming skill revisions from %q to %q: %w", oldName, newName, err)
+	}
+	return nil
+}
+
 // TurnMessage is one {role, content} pair of context preceding a turn. It is
 // the shape eval task pinned history is stored in.
 type TurnMessage struct {
