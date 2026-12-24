@@ -1808,7 +1808,7 @@ func (s *Server) handleResolveApproval(approved bool) http.HandlerFunc {
 		// If approved with auto_approve param, create an auto-approve rule.
 		if approved {
 			if autoScope := r.URL.Query().Get("auto_approve"); autoScope != "" {
-				toolName := approval.ExtractToolName(resolved.Summary)
+				toolName := approval.RequestRuleKey(resolved)
 				if toolName != "" && resolved.Kind == approval.ActionKindToolCall {
 					switch autoScope {
 					case "session":
@@ -1858,7 +1858,7 @@ func (s *Server) handleListAutoApprove(w http.ResponseWriter, r *http.Request) {
 
 // handleCreateAutoApprove godoc
 // @Summary Create auto-approve rule
-// @Description Creates a new auto-approve rule for a specific agent and tool. Scope can be 'session' (requires conversation_id) or 'permanent'. The third scope, 'config', is declared in the server TOML (agents.auto_approve_tools) and is rejected here with 400.
+// @Description Creates a new auto-approve rule for a specific agent and tool. Scope can be 'session' (requires conversation_id) or 'permanent'. The third scope, 'config', is declared in the server TOML (agents.auto_approve_tools) and is rejected here with 400. persona_memory_manage and persona_update rules name one operation or section, e.g. persona_memory_manage:append; a bare name for them is rejected with 400.
 // @Tags approvals
 // @Accept json
 // @Produce json
@@ -1894,6 +1894,10 @@ func (s *Server) handleCreateAutoApprove(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error": body.Tool + " adds a tool server or plugin the agent can use, so it always needs a one-off approval; it cannot be auto-approved",
 		})
+		return
+	}
+	if err := approval.ValidateRuleName(body.Tool, false); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 

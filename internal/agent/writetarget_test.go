@@ -12,8 +12,11 @@ import (
 
 	"github.com/Temikus/denkeeper/internal/adapter"
 	"github.com/Temikus/denkeeper/internal/agentctx"
+	"github.com/Temikus/denkeeper/internal/approval"
+	"github.com/Temikus/denkeeper/internal/audit"
 	"github.com/Temikus/denkeeper/internal/kv"
 	"github.com/Temikus/denkeeper/internal/llm"
+	"github.com/Temikus/denkeeper/internal/security"
 	"github.com/Temikus/denkeeper/internal/skill"
 	"github.com/Temikus/denkeeper/internal/skill/skilltest"
 	"github.com/Temikus/denkeeper/internal/tool"
@@ -630,5 +633,67 @@ func TestDryRun_SkillCreateOfNewSkillIsNotFlagged(t *testing.T) {
 	rec := dryRunRisks(t, f, satisfactionMessage("risk-fresh", "make a skill"))
 	if len(rec.Risks) != 0 {
 		t.Errorf("risks = %v, want none for a new name", rec.Risks)
+	}
+}
+
+// runKVDeleteUnderAlwaysRule runs a scheduled kv_delete on a supervised
+// agent with a permanent kv_delete rule, against a key last written by
+// writer, and returns the audit events. A withheld call asks for approval,
+// which a headless turn cannot get, so it does not run.
+func runKVDeleteUnderAlwaysRule(t *testing.T, writer string) map[string]int {
+	t.Helper()
+	f := newTargetFixture(t, kvCallTurn("kv_delete", `{"key":"inbox:cursor"}`))
+	f.seedKey(t, "inbox:cursor", writer)
+	perms, err := security.NewPermissionEngine("supervised")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.engine.permissions = perms
+	store, err := approval.NewInMemoryStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	mgr := approval.NewManager(store, testLogger())
+	if _, err := mgr.AddPermanentRule(context.Background(), "default", "kv_delete", "test"); err != nil {
+		t.Fatal(err)
+	}
+	f.engine.approvals = mgr
+	auditor := &collectingAuditor{}
+	f.engine.SetAuditor(auditor)
+
+	runTurn(t, f.engine, skillTurnMessage("withhold"))
+
+	actions := map[string]int{}
+	for _, ev := range auditor.events {
+		actions[ev.Category+"/"+ev.Action]++
+	}
+	return actions
+}
+
+// A rule naming kv_delete must not reach another skill's live state (#530).
+func TestAutoApprove_WithheldForAnotherSkillsKey(t *testing.T) {
+	actions := runKVDeleteUnderAlwaysRule(t, "inbox-sweeper")
+	if actions[audit.CategoryToolCall+"/execute"] != 0 {
+		t.Errorf("kv_delete on another skill's key ran under the rule (audit %v)", actions)
+	}
+	if actions[audit.CategoryApproval+"/auto_approve_withheld"] != 1 {
+		t.Errorf("no auto_approve_withheld event (audit %v)", actions)
+	}
+}
+
+func TestAutoApprove_CoversOwnSkillsKey(t *testing.T) {
+	actions := runKVDeleteUnderAlwaysRule(t, targetSkill)
+	if actions[audit.CategoryToolCall+"/execute"] != 1 || actions[audit.CategoryApproval+"/auto_approve_withheld"] != 0 {
+		t.Errorf("kv_delete on the turn's own key was not auto-approved (audit %v)", actions)
+	}
+}
+
+// Only scheduled turns stamp a writer, so an unstamped key cannot be told
+// apart from the turn's own and stays covered.
+func TestAutoApprove_CoversKeyWithNoRecordedWriter(t *testing.T) {
+	actions := runKVDeleteUnderAlwaysRule(t, "")
+	if actions[audit.CategoryToolCall+"/execute"] != 1 || actions[audit.CategoryApproval+"/auto_approve_withheld"] != 0 {
+		t.Errorf("kv_delete on an unstamped key was not auto-approved (audit %v)", actions)
 	}
 }

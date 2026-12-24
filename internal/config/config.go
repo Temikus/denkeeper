@@ -19,6 +19,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/Temikus/denkeeper/internal/approval"
 	"github.com/Temikus/denkeeper/internal/kv"
 	"github.com/Temikus/denkeeper/internal/netguard"
 	"github.com/Temikus/denkeeper/internal/scope"
@@ -815,6 +816,10 @@ type AgentInstanceConfig struct {
 	// approval entirely, restricted agents have no tool loop). Setting it on
 	// another tier is allowed but inert, so the list need not be re-entered
 	// when a tier is flipped via PATCH /api/v1/agents/{name}.
+	//
+	// persona_memory_manage and persona_update also take "tool:operation"
+	// (e.g. "persona_memory_manage:append", "persona_update:user"), which
+	// covers that one operation or section; the bare name covers all of them.
 	AutoApproveTools []string `toml:"auto_approve_tools"`
 
 	// CostLimitSoft overrides the global cost_limit_soft for this agent.
@@ -3332,6 +3337,11 @@ func validateAutoApproveTools(a AgentInstanceConfig) error {
 		}
 		if seen[name] {
 			return fmt.Errorf("config: agent %q: auto_approve_tools[%d]: duplicate tool name %q", a.Name, i, name)
+		}
+		// A bare persona_memory_manage or persona_update covers every
+		// operation; "tool:operation" covers one.
+		if err := approval.ValidateRuleName(name, true); err != nil {
+			return fmt.Errorf("config: agent %q: auto_approve_tools[%d]: %w", a.Name, i, err)
 		}
 		seen[name] = true
 	}

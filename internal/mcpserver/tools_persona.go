@@ -92,7 +92,7 @@ func (s *Server) handlePersonaUpdate(ctx context.Context, _ *mcp.CallToolRequest
 	if failed != nil {
 		return failed, nil, nil
 	}
-	if err := e.SavePersonaSection(input.Section, input.Content); err != nil {
+	if err := e.SavePersonaSection(agent.PersonaActorUser, input.Section, input.Content); err != nil {
 		return toolError(personaSaveError(err)), nil, nil
 	}
 	s.deps.Logger.Info("persona section updated via MCP",

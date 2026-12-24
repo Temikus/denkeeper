@@ -200,7 +200,7 @@ Defaults for agents that do not set their own directories.
 | `max_context_messages` | int | `50` | Most recent messages sent to the LLM. Older history is dropped from the request, not deleted |
 | `max_tool_rounds` | int | `50` | Tool-call **rounds** per turn, not calls — one round may fan out to many parallel calls |
 | `browser_url_allowlist` | string[] | — | Overrides the global browser allowlist for this agent. Supports `*.example.com` |
-| `auto_approve_tools` | string[] | — | Tool names auto-approved for this agent without human sign-off (`config` scope). Declared in TOML only — cannot be created or removed at runtime; re-applied wholesale on config reload. Names not matching an advertised tool are warned about and kept |
+| `auto_approve_tools` | string[] | — | Tool names auto-approved for this agent without human sign-off (`config` scope). Declared in TOML only — cannot be created or removed at runtime; re-applied wholesale on config reload. Names not matching an advertised tool are warned about and kept. `persona_memory_manage` and `persona_update` also take `tool:operation` (e.g. `persona_memory_manage:append`) to cover one operation or section; the bare name covers all |
 | `[[agents.fallback]]` | table array | — | Per-agent fallback rules. When non-empty these **replace** the global `[[llm.fallback]]` rules rather than merging with them |
 
 ### Supervisor

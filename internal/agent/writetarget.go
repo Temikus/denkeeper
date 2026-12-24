@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Temikus/denkeeper/internal/agentctx"
+	"github.com/Temikus/denkeeper/internal/approval"
+	"github.com/Temikus/denkeeper/internal/audit"
 	"github.com/Temikus/denkeeper/internal/llm"
 )
 
@@ -366,4 +369,42 @@ func kvCallSetKey(local, result string) bool {
 	default:
 		return false
 	}
+}
+
+// withholdAutoApprove reports whether a matching auto-approve rule must not
+// cover this call: a KV write to a key another scheduled skill last wrote.
+// Rules match on the tool name, so a rule for one skill's kv_delete would
+// otherwise reach every skill's state. The withheld call goes on to the
+// decider, supervisor or a human, who see the same target.
+func (e *Engine) withholdAutoApprove(ctx context.Context, tc llm.ToolCall, scope approval.AutoApproveScope, round int, convID string) bool {
+	t := e.ResolveWriteTarget(ctx, tc.Function.Name, tc.Function.Arguments)
+	if t == nil || t.Kind != WriteTargetKVKey {
+		return false
+	}
+	turnSkill := ""
+	if sk := agentctx.SkillContext(ctx); sk != nil {
+		turnSkill = sk.Name
+	}
+	if !slices.Contains(t.Risks(turnSkill), RiskForeignKVState) {
+		return false
+	}
+	e.logger.Info("auto-approve withheld: key belongs to another skill",
+		"tool", tc.Function.Name, "key", t.Name, "last_written_by", t.LastWrittenBy, "scope", scope)
+	detail, _ := json.Marshal(map[string]any{
+		"tool":   tc.Function.Name,
+		"scope":  string(scope),
+		"round":  round,
+		"reason": RiskForeignKVState,
+		"target": t,
+	})
+	e.emitAudit(ctx, audit.Event{
+		Category:       audit.CategoryApproval,
+		Action:         "auto_approve_withheld",
+		Summary:        tc.Function.Name,
+		Detail:         string(detail),
+		Status:         audit.StatusOK,
+		Source:         "engine",
+		ConversationID: convID,
+	})
+	return true
 }

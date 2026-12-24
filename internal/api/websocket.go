@@ -636,7 +636,7 @@ func (c *WSConn) addAutoApproveRule(ctx context.Context, action string, resolved
 	if resolved.Kind != approval.ActionKindToolCall {
 		return
 	}
-	toolName := approval.ExtractToolName(resolved.Summary)
+	toolName := approval.RequestRuleKey(resolved)
 	if toolName == "" {
 		return
 	}

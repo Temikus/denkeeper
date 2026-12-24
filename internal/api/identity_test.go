@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Temikus/denkeeper/internal/agent"
 	"github.com/Temikus/denkeeper/internal/persona"
 )
 
@@ -21,7 +22,7 @@ func putIdentity(t *testing.T, srv *Server, agent, body string) *httptest.Respon
 func TestUpdateIdentity_WritesFrontmatterAndPreservesBody(t *testing.T) {
 	deps := testDepsWithPersona(t)
 	e := deps.Dispatcher.Agent("default")
-	if err := e.SavePersonaSection("identity", "---\nname: Old\n---\n\nKeep this note."); err != nil {
+	if err := e.SavePersonaSection(agent.PersonaActorUser, "identity", "---\nname: Old\n---\n\nKeep this note."); err != nil {
 		t.Fatal(err)
 	}
 	srv := New(testConfig(allScopesKey()), deps, testLogger())
@@ -85,7 +86,7 @@ func TestUpdateIdentity_InvalidFrontmatterKeepsFile(t *testing.T) {
 	deps := testDepsWithPersona(t)
 	e := deps.Dispatcher.Agent("default")
 	broken := "---\nname: [unclosed\n---\n\nKeep this note."
-	if err := e.SavePersonaSection("identity", broken); err != nil {
+	if err := e.SavePersonaSection(agent.PersonaActorUser, "identity", broken); err != nil {
 		t.Fatal(err)
 	}
 	srv := New(testConfig(allScopesKey()), deps, testLogger())
