@@ -1151,6 +1151,23 @@ func (e *Engine) Skills() []skill.Skill {
 	return e.skills
 }
 
+func skillNames(skills []skill.Skill) []string {
+	names := make([]string, 0, len(skills))
+	for _, sk := range skills {
+		names = append(names, sk.Name)
+	}
+	return names
+}
+
+// turnSkills is the skill list a turn under policy sees: the policy's overlaid
+// snapshot, else the live list. Callers must not modify it.
+func (e *Engine) turnSkills(policy *ExecPolicy) []skill.Skill {
+	if policy != nil && policy.skills != nil {
+		return policy.skills
+	}
+	return e.Skills()
+}
+
 // AppendSkill adds a skill to the engine's in-memory skill list, replacing any
 // skill with the same name so a create over an existing file never leaves two
 // live definitions.
@@ -1354,7 +1371,7 @@ Prefer KV over persona memory for anything structured or dated. Persona memory i
 	// it), so it belongs as early as possible in the prompt-cache prefix.
 	base += e.buildToolGuidanceSection()
 	base += e.untrustedOutputNote()
-	base += e.buildSkillIndexSection()
+	base += e.buildSkillIndexSection(policy)
 
 	// Inject session context so the agent knows its current delivery channel.
 	if msg.Adapter != "" && msg.ExternalID != "" {
@@ -1380,11 +1397,7 @@ When creating or updating schedules, use this channel value unless the user spec
 Today is %s %s (ISO week %04d-W%02d, %s). This date is authoritative — never infer the date from conversation history. Scheduled runs carry the exact fire time in their message header; derive dated keys and week buckets from these injected values.`,
 		today.Weekday(), today.Format("2006-01-02"), isoYear, isoWeek, e.loc)
 
-	e.skillsMu.RLock()
-	skills := e.skills
-	e.skillsMu.RUnlock()
-
-	matched := skill.MatchSkills(skills, skill.MatchContext{
+	matched := skill.MatchSkills(e.turnSkills(policy), skill.MatchContext{
 		MessageText: msg.Text,
 		SkillName:   msg.SkillName,
 		AlwaysOn:    e.AlwaysOnSkills(),
@@ -1982,6 +1995,15 @@ func (e *Engine) DryRun(ctx context.Context, msg adapter.IncomingMessage, policy
 		return nil, fmt.Errorf("dry run conversation identity: %w", err)
 	}
 
+	if len(policy.Skills) > 0 {
+		skills, err := skill.ApplyOverrides(e.Skills(), policy.Skills)
+		if err != nil {
+			return nil, fmt.Errorf("dry run: %w", err)
+		}
+		policy.skills = skills
+		ctx = agentctx.WithSkillOverrides(ctx, policy.Skills)
+	}
+
 	start := time.Now()
 	asOf := policy.clock(e.now)()
 	out, err := e.chatWithApproval(ctx, msg, &policy, nil)
@@ -2001,6 +2023,7 @@ func (e *Engine) DryRun(ctx context.Context, msg adapter.IncomingMessage, policy
 		DurationMs:     time.Since(start).Milliseconds(),
 		Provider:       e.router.DefaultProvider(),
 		RequestedModel: policy.Model,
+		Skills:         out.skills,
 		Trace:          out.trace,
 	}
 	if out.resp != nil {
@@ -2031,6 +2054,8 @@ type turnOutcome struct {
 	// On a live turn a withholding verdict has already replaced response with
 	// the operator notice; on a policy turn it is reported and nothing else.
 	replyGuard replyGuardResult
+	// skills names the skills whose bodies were in the prompt.
+	skills []string
 	// trace is the captured turn trace, nil when this turn was not recorded.
 	// A live turn has already had it written to the sink by the time it lands
 	// here; a policy turn hands it to the caller instead.
@@ -2164,6 +2189,7 @@ func (e *Engine) chatWithApproval(ctx context.Context, msg adapter.IncomingMessa
 
 	responseText := sanitizeStaleDirectives(resp.Content, e.logger)
 	out := turnOutcome{response: responseText, convID: convID, records: toolRecords, resp: resp, stopReason: stopReason}
+	out.skills = skillNames(prep.sysResult.matchedSkills)
 
 	// A blank (or whitespace-only) final turn is stored for history consistency
 	// but must not pass silently: surface it in the audit log as an error so a

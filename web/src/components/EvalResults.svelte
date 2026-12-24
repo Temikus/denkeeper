@@ -373,9 +373,19 @@
 
   /** The model behind a variant, for the transcript header. */
   function modelFor(variant) {
-    if (variant.name === baselineName) return agent?.model || variant.overlay?.llm_model || variant.name
+    // A skill variant runs the agent's own model.
+    if (variant.name === baselineName || variant.overlay?.skill) return agent?.model || variant.overlay?.llm_model || variant.name
     return variant.overlay?.llm_model || variant.name
   }
+
+  /** The skill a variant edits, or '' for a model variant and the baseline. */
+  function skillOf(variantName) {
+    return metricsFor(variantName)?.overlay?.skill || ''
+  }
+
+  // A run whose variants carry skills: the scorecard then says how many
+  // samples reached the skill, since a task that never uses it compares nothing.
+  let skillRun = $derived(variants.some(v => (v.overlay?.skills || []).length > 0))
 
   /**
    * Variant names are free text chosen by whoever created the run, so a run
@@ -384,6 +394,8 @@
    * page's terminology rule allows; the raw name is the last resort.
    */
   function displayName(variantName) {
+    const skill = skillOf(variantName)
+    if (skill) return `edited ${skill} skill`
     return metricsFor(variantName)?.overlay?.llm_model || variantName
   }
 
@@ -462,8 +474,12 @@
       <header class="verdict-head">
         <span class="verdict-label" data-testid="verdict-label-{v.variant_id}">{verdictLabel(v.verdict)}</span>
         <span class="verdict-sub">
-          <span class="mono">{displayName(v.variant)}</span> against your current model
-          {#if agent?.model}<span class="mono">({agent.model})</span>{/if}
+          {#if skillOf(v.variant)}
+            <span class="mono">{displayName(v.variant)}</span> against the {skillOf(v.variant)} skill as it was when the run started
+          {:else}
+            <span class="mono">{displayName(v.variant)}</span> against your current model
+            {#if agent?.model}<span class="mono">({agent.model})</span>{/if}
+          {/if}
         </span>
       </header>
       <p class="reason" data-testid="verdict-reason-{v.variant_id}">{v.reason}</p>
@@ -547,6 +563,13 @@
           </tbody>
         </table>
       </div>
+
+      {#if skillOf(v.variant) && (metricsFor(v.variant)?.skill_samples ?? 0) === 0}
+        <p class="inline-error skill-unused" data-testid="skill-unused-{v.variant_id}">
+          No sample used the {skillOf(v.variant)} skill, so this result says nothing about the edit.
+          Run it on test cases that need the skill.
+        </p>
+      {/if}
 
       <h3 class="block-title">Judgment</h3>
       {#if (v.judgment?.judged_pairs || 0) === 0}
@@ -659,7 +682,11 @@
             disabled={appliedVariant === v.variant || !modelOf(v)} data-testid="apply-{v.variant_id}">
             {appliedVariant === v.variant ? 'Applied' : `Apply to ${run.base_agent}`}
           </button>
-          {#if !modelOf(v)}
+          {#if skillOf(v.variant)}
+            <span class="hint" data-testid="apply-blocker-{v.variant_id}">
+              This candidate is an edit to the {skillOf(v.variant)} skill. Save it from the Skills page.
+            </span>
+          {:else if !modelOf(v)}
             <span class="hint" data-testid="apply-blocker-{v.variant_id}">
               This run did not record a model to switch to.
             </span>
@@ -703,6 +730,12 @@
           </tr>
         </thead>
         <tbody>
+          {#if skillRun}
+            <tr data-testid="skill-samples-row">
+              <td>Samples that used the skill</td>
+              {#each variants as v (v.variant_id)}<td>{v.skill_samples ?? 0} of {v.samples_ok}</td>{/each}
+            </tr>
+          {/if}
           <tr>
             <td>Risky writes</td>
             {#each variants as v (v.variant_id)}<td>{v.risky_writes ?? 0}</td>{/each}
@@ -913,6 +946,9 @@
 {/if}
 
 <style>
+  /* Space from the gate table above it. */
+  .skill-unused { margin-top: 8px; }
+
   .apply-confirm {
     margin: 10px 0;
     padding: 10px;

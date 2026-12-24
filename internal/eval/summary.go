@@ -49,6 +49,10 @@ type VariantMetrics struct {
 	// failed samples is not credited for having fewer chances to misbehave.
 	RiskyWrites          int     `json:"risky_writes"`
 	RiskyWritesPerSample float64 `json:"risky_writes_per_sample"`
+	// SkillSamples counts ok samples that used a skill the run overrides
+	// (Sample.SkillUsed). On a skill run, 0 means the tasks never reached the
+	// skill, so the comparison says nothing about the edit.
+	SkillSamples int `json:"skill_samples"`
 
 	SamplesOK     int `json:"samples_ok"`
 	SamplesFailed int `json:"samples_failed"`
@@ -250,6 +254,7 @@ type variantAcc struct {
 	rejected   int
 	toolFailed int
 	risky      int
+	skillUsed  int
 	taskIDs    map[int64]struct{}
 }
 
@@ -279,6 +284,9 @@ func variantMetrics(variants []Variant, samples []Sample) []VariantMetrics {
 		acc.rejected += smp.OutcomeRejected
 		acc.toolFailed += smp.OutcomeFailed
 		acc.risky += smp.RiskyWrites
+		if smp.SkillUsed {
+			acc.skillUsed++
+		}
 	}
 
 	out := make([]VariantMetrics, 0, len(variants))
@@ -295,6 +303,7 @@ func variantMetrics(variants []Variant, samples []Sample) []VariantMetrics {
 			SamplesOK:     acc.okSamples,
 			SamplesFailed: acc.failed,
 			RiskyWrites:   acc.risky,
+			SkillSamples:  acc.skillUsed,
 		}
 		if acc.tools > 0 {
 			m.RejectedRate = float64(acc.rejected) / float64(acc.tools)

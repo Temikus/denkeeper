@@ -2934,7 +2934,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Creates and launches a background run: every task in the set is executed k times against each variant, on the base agent's live engine under the eval execution policy. Reads run for real, writes are suppressed, and nothing is persisted to conversations, telemetry or memory. Costs real tokens, bounded by cost_cap and by [eval] max_concurrent. By convention the first variant is the incumbent (empty overlay = live config) and per-task deltas are measured against it. Pass sample_tasks to run a stratified random subset instead of the whole set; the drawn task ids are pinned on the run, so a task added to the set later cannot retroactively change what the run was measured over.",
+                "description": "Creates and launches a background run: every task in the set is executed k times against each variant, on the base agent's live engine under the eval execution policy. Reads run for real, writes are suppressed, and nothing is persisted to conversations, telemetry or memory. Costs real tokens, bounded by cost_cap and by [eval] max_concurrent. By convention the first variant is the incumbent (empty overlay = live config) and per-task deltas are measured against it. Pass sample_tasks to run a stratified random subset instead of the whole set; the drawn task ids are pinned on the run, so a task added to the set later cannot retroactively change what the run was measured over. A variant changes a model (llm_model, llm_provider) or a skill (skill: name plus the whole candidate file), never both. A run with skill variants snapshots the live file of every skill they change onto every other variant, so each side runs fixed text, and the judge's copy of each response has skill reads withheld.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2964,7 +2964,7 @@
                         }
                     },
                     "400": {
-                        "description": "Invalid JSON, fewer than two variants, unknown agent/provider/model, or an empty task set",
+                        "description": "Invalid JSON, fewer than two variants, unknown agent/provider/model, an invalid candidate skill, or an empty task set",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -10123,6 +10123,17 @@
                 },
                 "llm_provider": {
                     "type": "string"
+                },
+                "skill": {
+                    "description": "Skill names the skill this variant changes; Skills holds its payload.\nEmpty on the baseline and on model variants.",
+                    "type": "string"
+                },
+                "skills": {
+                    "description": "Skills are the skill files the variant runs instead of the live ones:\nits own candidate, plus a snapshot taken at run creation of every other\nskill the run's variants change, so a mid-run edit to a live skill\ncannot reach one side only. An empty payload means the skill is absent.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_Temikus_denkeeper_internal_skill.Override"
+                    }
                 }
             }
         },
@@ -10409,6 +10420,10 @@
                 },
                 "run_id": {
                     "type": "integer"
+                },
+                "skill_used": {
+                    "description": "SkillUsed: the turn had a skill its run overrides in the prompt, or\nread it by name (skill_load, skill_get, skill_read_file). Always false\non runs without skill overrides.",
+                    "type": "boolean"
                 },
                 "status": {
                     "type": "string"
@@ -10736,6 +10751,10 @@
                 "samples_ok": {
                     "type": "integer"
                 },
+                "skill_samples": {
+                    "description": "SkillSamples counts ok samples that used a skill the run overrides\n(Sample.SkillUsed). On a skill run, 0 means the tasks never reached the\nskill, so the comparison says nothing about the edit.",
+                    "type": "integer"
+                },
                 "tool_calls": {
                     "description": "ToolCalls is that denominator, so a reader can tell a 0 % rate over 200\ncalls from a 0 % rate over none.",
                     "type": "integer"
@@ -10827,6 +10846,17 @@
                     "type": "string"
                 },
                 "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Temikus_denkeeper_internal_skill.Override": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "payload": {
                     "type": "string"
                 }
             }
@@ -11969,6 +11999,19 @@
                 }
             }
         },
+        "internal_api.evalSkillInput": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Name is the skill the candidate replaces, or adds when no such skill\nexists. It must match the name in the payload's frontmatter.",
+                    "type": "string"
+                },
+                "payload": {
+                    "description": "Payload is the complete skill file, frontmatter included.",
+                    "type": "string"
+                }
+            }
+        },
         "internal_api.evalSuggestResult": {
             "type": "object",
             "properties": {
@@ -12062,6 +12105,14 @@
                 },
                 "name": {
                     "type": "string"
+                },
+                "skill": {
+                    "description": "Skill runs a candidate skill file in place of the live one. A variant\nchanges a model or a skill, never both.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/internal_api.evalSkillInput"
+                        }
+                    ]
                 }
             }
         },

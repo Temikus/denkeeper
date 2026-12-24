@@ -1058,3 +1058,43 @@ describe('EvalResults — copy feedback', () => {
     expect(screen.getByTestId('copy-command-5')).not.toHaveTextContent('Copied')
   })
 })
+
+describe('EvalResults — skill variants', () => {
+  function skillRun(skillSamples) {
+    const frozen = [{ name: 'review', payload: '+++\nname = "review"\n+++\nbody' }]
+    withSummary({
+      variants: [
+        { ...evalSummary.variants[0], overlay: { skills: frozen }, skill_samples: 30 },
+        { ...evalSummary.variants[1], name: 'variant-a', overlay: { skill: 'review', skills: frozen },
+          skill_samples: skillSamples },
+      ],
+      verdicts: [{ ...evalSummary.verdicts[0], variant: 'variant-a' }],
+    })
+  }
+
+  test('names the edited skill and points to the Skills page instead of applying a model', async () => {
+    skillRun(28)
+    render(EvalResults, { props: { run: RUN, agent: AGENT } })
+
+    await waitFor(() => expect(screen.getByTestId('verdict-4')).toBeInTheDocument())
+    expect(screen.getByTestId('verdict-4')).toHaveTextContent('edited review skill against the review skill as it was when the run started')
+    expect(screen.getByTestId('apply-4')).toBeDisabled()
+    expect(screen.getByTestId('apply-blocker-4')).toHaveTextContent('Save it from the Skills page')
+    expect(screen.getByTestId('skill-samples-row')).toHaveTextContent('28 of 36')
+    expect(screen.queryByTestId('skill-unused-4')).not.toBeInTheDocument()
+  })
+
+  test('warns when no sample reached the skill', async () => {
+    skillRun(0)
+    render(EvalResults, { props: { run: RUN, agent: AGENT } })
+
+    await waitFor(() => expect(screen.getByTestId('skill-unused-4')).toBeInTheDocument())
+    expect(screen.getByTestId('skill-unused-4')).toHaveTextContent('says nothing about the edit')
+  })
+
+  test('a model-only run shows no skill row', async () => {
+    render(EvalResults, { props: { run: RUN, agent: AGENT } })
+    await waitFor(() => expect(screen.getByTestId('objective-table')).toBeInTheDocument())
+    expect(screen.queryByTestId('skill-samples-row')).not.toBeInTheDocument()
+  })
+})

@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/Temikus/denkeeper/internal/agentctx"
 	"github.com/Temikus/denkeeper/internal/audit"
 	"github.com/Temikus/denkeeper/internal/config"
 	"github.com/Temikus/denkeeper/internal/llm"
@@ -1193,6 +1194,17 @@ func (m *Manager) Execute(ctx context.Context, call llm.ToolCall) (string, error
 // servers share it) is resolved to its owning server; the server-local name is
 // what goes on the wire. A bare name that two servers claim is never guessed
 // at — it returns ErrAmbiguousTool naming the alternatives.
+// callParams builds a tool call. An eval skill variant's overrides go to
+// in-process servers only: the config-MCP skill reads need them, and an
+// external server must never see candidate skill text.
+func callParams(ctx context.Context, local string, arguments map[string]any, inProcess bool) *mcp.CallToolParams {
+	params := &mcp.CallToolParams{Name: local, Arguments: arguments}
+	if ovs := agentctx.SkillOverrides(ctx); len(ovs) > 0 && inProcess {
+		params.Meta = mcp.Meta{agentctx.SkillOverridesMetaKey: ovs}
+	}
+	return params
+}
+
 func (m *Manager) ExecuteResult(ctx context.Context, call llm.ToolCall) (res Result, err error) {
 	// Admission to the in-flight set is taken under the same read lock that
 	// resolves the server and snapshots its session: teardown phase 1 flips the
@@ -1206,9 +1218,11 @@ func (m *Manager) ExecuteResult(ctx context.Context, call llm.ToolCall) (res Res
 		session    *mcp.ClientSession
 		disabled   bool
 		admitted   bool
+		inProcess  bool
 	)
 	if resolveErr == nil {
 		serverName, session, disabled = sc.name, sc.session, sc.disabledSet[local]
+		inProcess = sc.transport == "" && sc.command == ""
 		admitted = sc.enterCall()
 		// Every return below carries the provenance of this resolution.
 		prov := classOf(sc, local).provenance()
@@ -1271,10 +1285,7 @@ func (m *Manager) ExecuteResult(ctx context.Context, call llm.ToolCall) (res Res
 		}
 	}
 
-	result, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name:      local,
-		Arguments: arguments,
-	})
+	result, err := session.CallTool(ctx, callParams(ctx, local, arguments, inProcess))
 	if err != nil {
 		err = fmt.Errorf("calling tool %q: %w", call.Function.Name, err)
 		span.RecordError(err)
