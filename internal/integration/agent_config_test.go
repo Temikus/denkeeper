@@ -117,12 +117,13 @@ func TestAgentConfig_RenameAgent_MovesSkillJournal(t *testing.T) {
 		},
 	})
 	ctx := context.Background()
-	for _, a := range []string{"work", "default"} {
+	seeds := map[string]string{"t-work-1": "work", "t-work-2": "work", "t-default": "default"}
+	for tid, a := range seeds {
 		if _, err := h.Memory.AppendSkillRevision(ctx, agent.SkillRevision{
-			Agent: a, TransitionID: "t-" + a, Op: agent.SkillOpUpdate,
+			Agent: a, TransitionID: tid, Op: agent.SkillOpUpdate,
 			SkillName: "greet", Actor: agent.SkillActorSelf,
 		}); err != nil {
-			t.Fatalf("seeding revision for %s: %v", a, err)
+			t.Fatalf("seeding revision %s: %v", tid, err)
 		}
 	}
 
@@ -131,17 +132,17 @@ func TestAgentConfig_RenameAgent_MovesSkillJournal(t *testing.T) {
 		t.Fatalf("status = %d, want %d; body: %s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 
-	for agentName, wantTID := range map[string]string{"personal": "t-work", "work": "", "default": "t-default"} {
-		rev, err := h.Memory.LatestSkillRevision(ctx, agentName, "greet")
-		if err != nil {
-			t.Fatalf("reading %s: %v", agentName, err)
-		}
-		got := ""
-		if rev != nil {
-			got = rev.TransitionID
-		}
-		if got != wantTID {
-			t.Errorf("latest revision for %q = %q, want %q", agentName, got, wantTID)
+	// Every row moves, not just the newest; the other agent's stays put.
+	want := map[string]string{"t-work-1": "personal", "t-work-2": "personal", "t-default": "default"}
+	for tid, owner := range want {
+		for _, a := range []string{"personal", "work", "default"} {
+			revs, err := h.Memory.TransitionSkillRevisions(ctx, a, tid)
+			if err != nil {
+				t.Fatalf("reading %s/%s: %v", a, tid, err)
+			}
+			if wantN := map[bool]int{true: 1, false: 0}[a == owner]; len(revs) != wantN {
+				t.Errorf("revisions of %s under %q = %d, want %d", tid, a, len(revs), wantN)
+			}
 		}
 	}
 }
