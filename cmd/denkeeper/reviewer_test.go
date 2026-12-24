@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/Temikus/denkeeper/internal/agent"
@@ -248,3 +249,19 @@ func TestReviewerConfigDeps_MemoryAppendAuditedAsReviewer(t *testing.T) {
 type recordingAuditor struct{ events []audit.Event }
 
 func (r *recordingAuditor) Emit(_ context.Context, ev audit.Event) { r.events = append(r.events, ev) }
+
+// A keyed persona rule matches its tool; "tool:x" for any other tool never
+// matches a call, so it must still be reported.
+func TestWarnUnadvertisedAutoApprove_OnlyPersonaToolsTakeAnOperation(t *testing.T) {
+	var buf strings.Builder
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	warnUnadvertisedAutoApprove("a", []string{"persona_memory_manage:append", "kv_delete:x"},
+		[]string{"persona_memory_manage", "kv_delete"}, logger)
+	out := buf.String()
+	if strings.Contains(out, "persona_memory_manage:append") {
+		t.Errorf("keyed persona rule warned about: %s", out)
+	}
+	if !strings.Contains(out, "kv_delete:x") {
+		t.Errorf("inert kv_delete:x not warned about: %s", out)
+	}
+}

@@ -626,7 +626,7 @@ func (m *Manager) matchConfigRule(agentName, toolName string) bool {
 	if _, ok = tools[toolName]; ok {
 		return true
 	}
-	if tool := ruleTool(toolName); tool != "" {
+	if tool := RuleTool(toolName); tool != "" {
 		_, ok = tools[tool]
 	}
 	return ok
@@ -775,7 +775,7 @@ func (m *Manager) autoResolvePending(ctx context.Context, agentName, toolName st
 			continue
 		}
 		key := RequestRuleKey(&req)
-		if key == "" || (key != toolName && (!bare || ruleTool(key) != toolName)) {
+		if key == "" || (key != toolName && (!bare || RuleTool(key) != toolName)) {
 			continue
 		}
 		if _, resolveErr := m.Resolve(ctx, req.ID, true, "auto_approve"); resolveErr != nil {

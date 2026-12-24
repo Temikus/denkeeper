@@ -61,9 +61,9 @@ func RequestRuleKey(req *Request) string {
 	return RuleKey(ExtractToolName(req.Summary), req.Payload)
 }
 
-// ruleTool returns the tool a keyed rule key belongs to, or "" when key is
+// RuleTool returns the tool a keyed rule key belongs to, or "" when key is
 // not "tool:value" for an operation-keyed tool.
-func ruleTool(key string) string {
+func RuleTool(key string) string {
 	tool, _, ok := strings.Cut(key, ":")
 	if !ok {
 		return ""

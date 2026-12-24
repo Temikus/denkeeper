@@ -1430,8 +1430,8 @@ func warnUnadvertisedAutoApprove(agentName string, want, advertised []string, lo
 		known[name] = true
 	}
 	for _, name := range want {
-		tool, _, _ := strings.Cut(name, ":") // persona_memory_manage:append names its tool first
-		if known[name] || known[tool] {
+		// persona_memory_manage:append matches calls to persona_memory_manage.
+		if known[name] || known[approval.RuleTool(name)] {
 			continue
 		}
 		logger.Warn("auto_approve_tools entry does not match any advertised tool (typo, or the server has not connected yet) — the rule is kept",
