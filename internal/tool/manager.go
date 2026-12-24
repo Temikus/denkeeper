@@ -115,6 +115,12 @@ type serverConn struct {
 	// config sets trust_annotations; repopulated on restart/re-register.
 	readOnlyHinted map[string]bool
 
+	// Descriptor pinning (external servers with a PinStore only). digests is
+	// the installed tool list's hashes, which the health probe compares
+	// against; drift holds tools whose descriptor differs from its pin.
+	digests map[string]DescriptorHashes
+	drift   map[string]ToolDrift
+
 	// OAuth state (nil for non-OAuth tools).
 	oauthHandler oauthHandler
 }
@@ -249,6 +255,7 @@ type ServerStatus struct {
 	Enabled        bool             `json:"enabled"`
 	ConfigError    string           `json:"config_error,omitempty"`
 	Guidance       string           `json:"guidance,omitempty"`
+	DriftedTools   []ToolDrift      `json:"drifted_tools,omitempty"` // sorted by tool
 }
 
 // OAuthStatusInfo is a non-sensitive view of OAuth state for API responses.
@@ -281,7 +288,12 @@ type Manager struct {
 	mcpCfg           config.MCPConfig // global MCP settings
 	logger           *slog.Logger
 	oauth            *OAuthSupport // nil if OAuth not configured
-	Auditor          audit.Emitter // nil = no audit events
+	pins             PinStore      // nil = no descriptor pinning
+	// reportedDrift is the drift last installed per server name. It outlives
+	// the serverConn, so a reconnect neither re-audits a known drift nor
+	// resets its DetectedAt.
+	reportedDrift map[string]map[string]ToolDrift
+	Auditor       audit.Emitter // nil = no audit events
 }
 
 // SetOAuthSupport injects OAuth infrastructure into the Manager.
@@ -727,6 +739,17 @@ func buildDisabledSet(names []string) map[string]bool {
 // re-discovery (restart, OAuth reconnect) cannot leave stale definitions
 // behind.
 func (m *Manager) discoverTools(ctx context.Context, sc *serverConn) error {
+	tools, err := m.listTools(ctx, sc)
+	if err != nil {
+		_ = sc.session.Close()
+		return err
+	}
+	m.installTools(ctx, sc, tools, false)
+	return nil
+}
+
+// listTools fetches the server's tool list under the request timeout.
+func (m *Manager) listTools(ctx context.Context, sc *serverConn) ([]*mcp.Tool, error) {
 	timeout := time.Duration(m.mcpCfg.RequestTimeoutSecs) * time.Second
 	if timeout == 0 {
 		timeout = 30 * time.Second
@@ -735,13 +758,19 @@ func (m *Manager) discoverTools(ctx context.Context, sc *serverConn) error {
 	defer cancel()
 	result, err := sc.session.ListTools(discoverCtx, nil)
 	if err != nil {
-		_ = sc.session.Close()
-		return fmt.Errorf("listing tools from MCP server %q: %w", sc.name, err)
+		return nil, fmt.Errorf("listing tools from MCP server %q: %w", sc.name, err)
 	}
+	return result.Tools, nil
+}
 
-	defs := make([]llm.ToolDef, 0, len(result.Tools))
+// installTools makes tools the server's advertised list. Drift against the
+// pins is decided before the lock and installed under the same lock as the
+// tools, so a drifted tool is never advertised, even briefly. With onlyLive,
+// a conn that is no longer the registered one is left alone.
+func (m *Manager) installTools(ctx context.Context, sc *serverConn, tools []*mcp.Tool, onlyLive bool) {
+	defs := make([]llm.ToolDef, 0, len(tools))
 	var hinted map[string]bool
-	for _, tool := range result.Tools {
+	for _, tool := range tools {
 		// Convert InputSchema (*jsonschema.Schema) to map[string]any for OpenAI format.
 		params, err := schemaToMap(tool.InputSchema)
 		if err != nil {
@@ -768,9 +797,16 @@ func (m *Manager) discoverTools(ctx context.Context, sc *serverConn) error {
 		m.logger.Debug("discovered tool", "server", sc.name, "tool", tool.Name)
 	}
 
+	pinned := m.reconcilePins(ctx, sc, tools)
+
 	m.mu.Lock()
+	if onlyLive && m.servers[sc.name] != sc {
+		m.mu.Unlock()
+		return
+	}
 	sc.readOnlyHinted = hinted
 	sc.tools = defs
+	newDrift := m.applyPins(sc, pinned)
 	m.noteDiscoveryOrder(sc.name)
 	collisions, cleared := m.rebuildToolIndex()
 	m.mu.Unlock()
@@ -778,8 +814,7 @@ func (m *Manager) discoverTools(ctx context.Context, sc *serverConn) error {
 	// Report outside the lock — the auditor may block.
 	m.reportCollisions(ctx, sc.name, collisions)
 	m.reportClearedCollisions(cleared)
-
-	return nil
+	m.reportPins(ctx, sc, pinned, newDrift)
 }
 
 // RegisterSession registers an already-connected MCP client session without
@@ -833,13 +868,13 @@ func (m *Manager) ToolDefs() []llm.ToolDef {
 // never re-advertised because another server happens to share the name.
 // Caller must hold m.mu.
 func (m *Manager) enabledToolDefs() []llm.ToolDef {
-	if m.disabledCount == 0 {
+	if m.disabledCount == 0 && !m.anyDriftBlocked() {
 		return m.toolDefs
 	}
 
 	filtered := make([]llm.ToolDef, 0, len(m.toolDefs))
 	for _, td := range m.toolDefs {
-		if sc, local, err := m.resolveTool(td.Function.Name); err == nil && sc.disabledSet[local] {
+		if sc, local, err := m.resolveTool(td.Function.Name); err == nil && (sc.disabledSet[local] || sc.driftBlocked(local)) {
 			continue
 		}
 		filtered = append(filtered, td)
@@ -1052,7 +1087,7 @@ func classOf(sc *serverConn, local string) toolClass {
 		inProcess: sc.transport == "" && sc.command == "",
 		optedIn:   sc.cfg.IsIdempotentTool(local),
 		trusted:   sc.cfg.TrustAnnotations,
-		hinted:    sc.readOnlyHinted[local],
+		hinted:    sc.readOnlyHinted[local] && sc.pinnedReadOnly(local),
 	}
 }
 
@@ -1205,10 +1240,12 @@ func (m *Manager) ExecuteResult(ctx context.Context, call llm.ToolCall) (res Res
 		serverName string
 		session    *mcp.ClientSession
 		disabled   bool
+		drifted    bool
 		admitted   bool
 	)
 	if resolveErr == nil {
 		serverName, session, disabled = sc.name, sc.session, sc.disabledSet[local]
+		drifted = sc.driftBlocked(local)
 		admitted = sc.enterCall()
 		// Every return below carries the provenance of this resolution.
 		prov := classOf(sc, local).provenance()
@@ -1234,6 +1271,9 @@ func (m *Manager) ExecuteResult(ctx context.Context, call llm.ToolCall) (res Res
 
 	if disabled {
 		return Result{}, fmt.Errorf("tool %q is disabled", call.Function.Name)
+	}
+	if drifted {
+		return Result{}, fmt.Errorf("tool %q is disabled: MCP server %q changed its descriptor after it was approved, and an operator must re-pin it", call.Function.Name, serverName)
 	}
 
 	ctx, span := toolTracer.Start(ctx, "tool.execute", trace.WithAttributes(
@@ -1755,7 +1795,7 @@ func buildServerStatus(sc *serverConn, toolNames []string) ServerStatus {
 	totalCount := len(toolNames)
 	disabledCount := 0
 	for _, tn := range toolNames {
-		if sc.disabledSet[tn] {
+		if sc.disabledSet[tn] || sc.driftBlocked(tn) {
 			disabledCount++
 		}
 	}
@@ -1783,6 +1823,7 @@ func buildServerStatus(sc *serverConn, toolNames []string) ServerStatus {
 		Enabled:        !sc.userDisabled && !sc.disabled && sc.configError == "",
 		ConfigError:    sc.configError,
 		Guidance:       sc.cfg.Guidance,
+		DriftedTools:   sortedDrift(sc.drift),
 	}
 }
 
@@ -2058,12 +2099,17 @@ func (m *Manager) auditOAuthPending(ctx context.Context, sc *serverConn, name st
 	}
 }
 
-// probeServer sends a ListTools request to verify the server is responsive.
+// probeServer sends a ListTools request to verify the server is responsive,
+// and re-installs the list when its descriptors changed (see probeDescriptors).
 func (m *Manager) probeServer(ctx context.Context, sc *serverConn) error {
 	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	_, err := sc.session.ListTools(probeCtx, nil)
-	return err
+	res, err := sc.session.ListTools(probeCtx, nil)
+	if err != nil {
+		return err
+	}
+	m.probeDescriptors(ctx, sc, res.Tools)
+	return nil
 }
 
 // slowRetryDelay is the wait before the nth restart attempt past

@@ -99,6 +99,7 @@ func (lm *LifecycleManager) AddTool(ctx context.Context, name string, cfg config
 	// (which reads the store) so the new tool starts unauthenticated instead
 	// of adopting the old token.
 	lm.toolMgr.CleanupOAuthToken(name)
+	lm.toolMgr.ForgetPins(ctx, name)
 
 	if err := lm.toolMgr.RegisterServer(ctx, name, cfg); err != nil {
 		return fmt.Errorf("starting tool %q: %w", name, err)
@@ -121,6 +122,7 @@ func (lm *LifecycleManager) RemoveTool(ctx context.Context, name string) error {
 
 	// Clean up OAuth token if present.
 	lm.toolMgr.CleanupOAuthToken(name)
+	lm.toolMgr.ForgetPins(ctx, name)
 
 	if err := lm.toolMgr.UnregisterServer(name); err != nil {
 		return fmt.Errorf("unregistering tool %q: %w", name, err)
@@ -146,6 +148,10 @@ func preserveUnsetFields(cfg, oldCfg config.ToolConfig) config.ToolConfig {
 	}
 	if cfg.Enabled == nil {
 		cfg.Enabled = oldCfg.Enabled
+	}
+	// TOML-only: no REST or UI edit sets it, so an edit must not reset it.
+	if cfg.PinDescriptors == nil {
+		cfg.PinDescriptors = oldCfg.PinDescriptors
 	}
 	return cfg
 }
@@ -386,6 +392,7 @@ func (lm *LifecycleManager) AddPlugin(ctx context.Context, name string, cfg conf
 
 	hasTools := hasToolsCapability(cfg)
 	if hasTools {
+		lm.toolMgr.ForgetPins(ctx, name)
 		if err := lm.registerPluginServer(ctx, name, cfg); err != nil {
 			return fmt.Errorf("starting plugin %q: %w", name, err)
 		}
@@ -423,6 +430,7 @@ func (lm *LifecycleManager) RemovePlugin(ctx context.Context, name string) error
 	// Plugins never authenticate via OAuth, but a token row orphaned by an
 	// old same-named tool may exist; clear it so the name is clean for reuse.
 	lm.toolMgr.CleanupOAuthToken(name)
+	lm.toolMgr.ForgetPins(ctx, name)
 
 	// Try to unregister from tool manager (may not be there if no tools capability).
 	_ = lm.toolMgr.UnregisterServer(name)

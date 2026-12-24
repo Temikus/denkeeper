@@ -1051,6 +1051,12 @@ type ToolConfig struct {
 	// first calls, which memoization must never skip).
 	TrustAnnotations bool `toml:"trust_annotations"`
 
+	// PinDescriptors controls what happens when a tool's description,
+	// schemas or annotations differ from the pinned copy. nil or true (the
+	// default) disables the tool until an operator re-pins it; false only
+	// warns. A readOnlyHint flip to true is never trusted before a re-pin.
+	PinDescriptors *bool `toml:"pin_descriptors"`
+
 	// EnvPassthrough names additional parent-process environment variables to
 	// forward into this stdio server's subprocess, on top of the built-in
 	// non-secret allowlist and the global [mcp] env_passthrough. Secret-bearing
@@ -1076,6 +1082,12 @@ type ToolConfig struct {
 // IsEnabled returns whether the tool server is enabled.
 func (tc ToolConfig) IsEnabled() bool {
 	return tc.Enabled == nil || *tc.Enabled
+}
+
+// PinsDescriptors reports whether descriptor drift disables a tool. Unset
+// means true.
+func (tc ToolConfig) PinsDescriptors() bool {
+	return tc.PinDescriptors == nil || *tc.PinDescriptors
 }
 
 // IsIdempotentTool reports whether the named tool is declared idempotent,

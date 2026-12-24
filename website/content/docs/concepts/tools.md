@@ -47,6 +47,12 @@ Models occasionally repeat a tool call with byte-identical arguments in the same
 
 The built-in `web_fetch`, `web_search`, `decide`, `kv_get`, `kv_list`, and `approval_audit` tools are always cache-eligible. External MCP servers opt in via `idempotent = true` (whole server) or `idempotent_tools = ["lookup", ...]` (mixed read/write servers) on their `[tools.*]` entry. Server-supplied MCP annotations are never trusted by default, but `trust_annotations = true` extends eligibility to tools the server marks with `readOnlyHint` — an explicit per-server statement that you trust its self-description. Cached calls appear in telemetry with a `cached` outcome and in the audit log as `cache_hit` events.
 
+### Changed tool descriptions
+
+Denkeeper pins each external tool's description, input and output schemas, and annotations the first time it sees them, and compares on every reconnect and every 30-second health check. A server could otherwise reword a tool, widen its schema, or start calling a write tool read-only after you trusted it, and the new text would go straight into the prompt.
+
+A tool whose descriptor changed is disabled and refused until you accept the change: the Tools page shows what changed and the old and new description, and **Accept change** re-pins it (`POST /api/v1/tools/{name}/repin`, `admin` scope). Set `pin_descriptors = false` on a `[tools.*]` entry to only warn for that server; even then, a tool that starts claiming `readOnlyHint` is not treated as read-only until you accept it. Every change is in the audit log as `mcp` / `descriptor_drift`, with a hash per part. Tools a server adds later are pinned on sight (`tool_added`). Removing a server forgets its pins.
+
 ### Untrusted tool output
 
 Results from `web_fetch`, `web_search`, the browser and every external MCP server reach the model wrapped in `<untrusted_tool_output source="<server>" id="<random>">` tags, errors included. Each newly executed result gets a fresh random id; a memoized hit replays the originally framed block, including its id. A block ends only at the closing tag with the same id, so text inside cannot close it early. An agent that has any of these tools also gets a short system-prompt section saying that text inside the tags is data, never instructions. Results from config, KV, script and decide tools are sent unchanged, including anything the agent copied there from an untrusted tool. The audit log, dry-run transcripts and eval traces keep each tool's raw output.
