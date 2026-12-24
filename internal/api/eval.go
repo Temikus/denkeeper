@@ -563,7 +563,7 @@ func (s *Server) handleImportEvalTaskSet(w http.ResponseWriter, r *http.Request)
 // @Success 201 {object} evalRunCreated "Created run with its variants"
 // @Failure 400 {object} map[string]string "Invalid JSON, fewer than two variants, unknown agent/provider/model, an invalid candidate skill, or an empty task set"
 // @Failure 404 {object} map[string]string "Task set not found"
-// @Failure 500 {object} map[string]string "Store error"
+// @Failure 500 {object} map[string]string "Store error, or a live skill file that could not be snapshotted"
 // @Failure 503 {object} map[string]string "Eval subsystem not configured, or emergency stop (panic) active"
 // @Router /eval/runs [post]
 func (s *Server) handleCreateEvalRun(w http.ResponseWriter, r *http.Request) {
@@ -593,7 +593,11 @@ func (s *Server) handleCreateEvalRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	variants, errMsg := s.buildEvalVariants(r, e, input.Variants)
+	variants, errMsg, err := s.buildEvalVariants(r, e, input.Variants)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 	if errMsg != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": errMsg})
 		return
@@ -684,9 +688,9 @@ func (s *Server) draftEvalRun(r *http.Request, set *eval.TaskSet, input evalRunI
 // instead of the one call that created it. Models are validated fail-open, the
 // same way dry-run overrides are — a provider's advertised list moves, so only
 // a name it positively does not know is rejected.
-func (s *Server) buildEvalVariants(r *http.Request, e *agent.Engine, inputs []evalVariantInput) ([]eval.Variant, string) {
+func (s *Server) buildEvalVariants(r *http.Request, e *agent.Engine, inputs []evalVariantInput) ([]eval.Variant, string, error) {
 	if len(inputs) < 2 {
-		return nil, "a run needs at least 2 variants to compare"
+		return nil, "a run needs at least 2 variants to compare", nil
 	}
 	router := e.LLMRouter()
 	seen := make(map[string]struct{}, len(inputs))
@@ -696,40 +700,40 @@ func (s *Server) buildEvalVariants(r *http.Request, e *agent.Engine, inputs []ev
 	for _, in := range inputs {
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
-			return nil, "every variant needs a name"
+			return nil, "every variant needs a name", nil
 		}
 		if _, dup := seen[name]; dup {
-			return nil, fmt.Sprintf("duplicate variant name %q", name)
+			return nil, fmt.Sprintf("duplicate variant name %q", name), nil
 		}
 		seen[name] = struct{}{}
 
 		if in.LLMProvider != "" && router != nil && !router.HasProvider(in.LLMProvider) {
-			return nil, fmt.Sprintf("variant %q: provider %q is not registered", name, in.LLMProvider)
+			return nil, fmt.Sprintf("variant %q: provider %q is not registered", name, in.LLMProvider), nil
 		}
 		if errMsg := s.validateModelOverride(r.Context(), e, in.LLMModel); errMsg != "" {
-			return nil, fmt.Sprintf("variant %q: %s", name, errMsg)
+			return nil, fmt.Sprintf("variant %q: %s", name, errMsg), nil
 		}
 
 		ov, errMsg := s.variantOverlay(in)
 		if errMsg != "" {
-			return nil, fmt.Sprintf("variant %q: %s", name, errMsg)
+			return nil, fmt.Sprintf("variant %q: %s", name, errMsg), nil
 		}
 		overlays = append(overlays, ov)
 		names = append(names, name)
 	}
 	if err := freezeEvalSkills(e, overlays); err != nil {
-		return nil, err.Error()
+		return nil, "", err
 	}
 
 	out := make([]eval.Variant, 0, len(overlays))
 	for i, ov := range overlays {
 		overlay, err := json.Marshal(ov)
 		if err != nil {
-			return nil, fmt.Sprintf("variant %q: encoding overlay: %v", names[i], err)
+			return nil, fmt.Sprintf("variant %q: encoding overlay: %v", names[i], err), nil
 		}
 		out = append(out, eval.Variant{Name: names[i], Overlay: string(overlay)})
 	}
-	return out, ""
+	return out, "", nil
 }
 
 // handleListEvalRuns godoc

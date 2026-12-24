@@ -99,39 +99,50 @@ func freezeEvalSkills(e *agent.Engine, overlays []eval.Overlay) error {
 }
 
 // liveSkillPayload reads the file behind the agent's loaded skill, or ""
-// when the agent has no such skill. A global skill is read from its source.
+// when the agent has no such skill. It tries the agent's skills directory,
+// then the loaded skill's source (a global skill), and takes the first file
+// that parses as this skill: the loader skips a file that does not parse, so
+// an agent-local file that fails is not the one the agent runs.
 func liveSkillPayload(e *agent.Engine, name string) (string, error) {
 	sk, loaded := e.GetSkill(name)
 	if !loaded {
 		return "", nil
 	}
-	var (
-		content string
-		ok      bool
-		err     error
-	)
+	var tried []string
 	if dir := e.SkillsDir(); dir != "" {
-		if content, ok, err = configmcp.ReadSkillFile(dir, name); err != nil {
+		content, ok, err := configmcp.ReadSkillFile(dir, name)
+		if err != nil {
 			return "", err
 		}
-	}
-	if !ok {
-		if sk.Source == "" {
-			return "", fmt.Errorf("the loaded skill has no file to read")
+		if ok {
+			if payload, ok := parsesAs(name, content); ok {
+				return payload, nil
+			}
+			tried = append(tried, "the agent's skills directory")
 		}
+	}
+	if sk.Source != "" {
 		data, err := os.ReadFile(sk.Source) // #nosec G304 -- path of a skill the agent loaded
 		if err != nil {
 			return "", fmt.Errorf("reading %s: %w", sk.Source, err)
 		}
-		content = string(data)
+		if payload, ok := parsesAs(name, string(data)); ok {
+			return payload, nil
+		}
+		tried = append(tried, sk.Source)
 	}
+	if len(tried) == 0 {
+		return "", fmt.Errorf("the loaded skill has no file to read")
+	}
+	return "", fmt.Errorf("no file defining the skill parses (tried %s)", strings.Join(tried, ", "))
+}
+
+// parsesAs returns a skill file's payload when it parses as skill name.
+func parsesAs(name, content string) (string, bool) {
 	payload := configmcp.SkillPayloadFromFile(content)
 	parsed, err := skill.ParseFile(name, []byte(payload))
-	if err != nil {
-		return "", fmt.Errorf("the skill file no longer parses: %w", err)
+	if err != nil || parsed.Name != name {
+		return "", false
 	}
-	if parsed.Name != name {
-		return "", fmt.Errorf("the skill file now names %q", parsed.Name)
-	}
-	return payload, nil
+	return payload, true
 }

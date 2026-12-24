@@ -395,7 +395,11 @@
    */
   function displayName(variantName) {
     const skill = skillOf(variantName)
-    if (skill) return `edited ${skill} skill`
+    if (skill) {
+      // Two candidates for one skill need their names to be told apart.
+      const rivals = variants.filter(v => v.overlay?.skill === skill).length
+      return rivals > 1 ? `edited ${skill} skill (${variantName})` : `edited ${skill} skill`
+    }
     return metricsFor(variantName)?.overlay?.llm_model || variantName
   }
 
@@ -732,7 +736,7 @@
         <tbody>
           {#if skillRun}
             <tr data-testid="skill-samples-row">
-              <td>Samples that used the skill</td>
+              <td>Samples that used the edited skill</td>
               {#each variants as v (v.variant_id)}<td>{v.skill_samples ?? 0} of {v.samples_ok}</td>{/each}
             </tr>
           {/if}

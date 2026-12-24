@@ -268,11 +268,17 @@ func TestEvalRun_SkillVariant_CommandTriggerInjectsCandidateBody(t *testing.T) {
 	if len(bodies) != 2 || !slices.Contains(bodies, "candidate") || !slices.Contains(bodies, "none") {
 		t.Errorf("bodies in the two prompts = %v, want the candidate's on one side and none on the other", bodies)
 	}
-	used := map[bool]int{}
-	for _, smp := range evalSamples(t, h, runID) {
-		used[smp.SkillUsed]++
+	variants, err := h.EvalStore.ListVariants(context.Background(), runID)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if used[true] != 1 || used[false] != 1 {
-		t.Errorf("skill_used = %v, want exactly the candidate's sample", used)
+	nameOf := map[int64]string{}
+	for _, v := range variants {
+		nameOf[v.ID] = v.Name
+	}
+	for _, smp := range evalSamples(t, h, runID) {
+		if want := nameOf[smp.VariantID] == "candidate"; smp.SkillUsed != want {
+			t.Errorf("variant %q skill_used = %v, want %v", nameOf[smp.VariantID], smp.SkillUsed, want)
+		}
 	}
 }

@@ -239,7 +239,7 @@ func blindSample(smp *Sample, withholdSkills bool) BlindedResponse {
 		return out
 	}
 	for _, rec := range records {
-		if withholdSkills && isSkillReadTool(rec.ToolName) && rec.Result != "" {
+		if withholdSkills && isSkillReadTool(rec) && rec.Result != "" {
 			rec.Result = skillTextWithheld
 		}
 		out.ToolCalls = append(out.ToolCalls, BlindedToolCall{

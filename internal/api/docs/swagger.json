@@ -2982,7 +2982,7 @@
                         }
                     },
                     "500": {
-                        "description": "Store error",
+                        "description": "Store error, or a live skill file that could not be snapshotted",
                         "schema": {
                             "type": "object",
                             "additionalProperties": {
@@ -10422,7 +10422,7 @@
                     "type": "integer"
                 },
                 "skill_used": {
-                    "description": "SkillUsed: the turn had a skill its run overrides in the prompt, or\nread it by name (skill_load, skill_get, skill_read_file). Always false\non runs without skill overrides.",
+                    "description": "SkillUsed: the turn had its variant's edited skill (any edited skill,\nfor a variant without its own) in the prompt, or read it by name with\nskill_load, skill_get or skill_read_file. Always false on runs without\nskill overrides.",
                     "type": "boolean"
                 },
                 "status": {
@@ -10752,7 +10752,7 @@
                     "type": "integer"
                 },
                 "skill_samples": {
-                    "description": "SkillSamples counts ok samples that used a skill the run overrides\n(Sample.SkillUsed). On a skill run, 0 means the tasks never reached the\nskill, so the comparison says nothing about the edit.",
+                    "description": "SkillSamples counts ok samples that reached the variant's own edited\nskill, or any edited skill for a variant without one (Sample.SkillUsed).\n0 on a skill candidate means no successful sample reached the skill, so\nthe run gives no evidence about the edit.",
                     "type": "integer"
                 },
                 "tool_calls": {

@@ -527,7 +527,7 @@ func (r *Runner) runSample(ctx context.Context, st *runState, task Task, k int, 
 	default:
 		smp.Status = SampleOK
 		applyResult(&smp, result, r.logger)
-		smp.SkillUsed = skillUsed(result, ov.Skills)
+		smp.SkillUsed = skillUsed(result, ov)
 		// A blank reply is a failure, not a pairable answer: pairing it would
 		// hand the other variant a free win and hide it from failed_rate.
 		if strings.TrimSpace(smp.Response) == "" {

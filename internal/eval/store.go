@@ -479,9 +479,10 @@ type Sample struct {
 	OutcomeSuppressed int `db:"outcome_suppressed" json:"outcome_suppressed"`
 	// RiskyWrites counts suppressed calls carrying an agent.Risk* flag.
 	RiskyWrites int `db:"risky_writes"       json:"risky_writes"`
-	// SkillUsed: the turn had a skill its run overrides in the prompt, or
-	// read it by name (skill_load, skill_get, skill_read_file). Always false
-	// on runs without skill overrides.
+	// SkillUsed: the turn had its variant's edited skill (any edited skill,
+	// for a variant without its own) in the prompt, or read it by name with
+	// skill_load, skill_get or skill_read_file. Always false on runs without
+	// skill overrides.
 	SkillUsed        bool      `db:"skill_used" json:"skill_used"`
 	TokensPrompt     int       `db:"tokens_prompt"      json:"tokens_prompt"`
 	TokensCompletion int       `db:"tokens_completion"  json:"tokens_completion"`

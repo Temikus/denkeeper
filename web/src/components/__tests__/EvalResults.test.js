@@ -1092,6 +1092,23 @@ describe('EvalResults — skill variants', () => {
     expect(screen.getByTestId('skill-unused-4')).toHaveTextContent('says nothing about the edit')
   })
 
+  test('two candidates for one skill are told apart by name', async () => {
+    const frozen = [{ name: 'review', payload: 'x' }]
+    withSummary({
+      variants: [
+        { ...evalSummary.variants[0], overlay: { skills: frozen } },
+        { ...evalSummary.variants[1], name: 'shorter', overlay: { skill: 'review', skills: frozen }, skill_samples: 3 },
+        { ...evalSummary.variants[1], variant_id: 5, name: 'stricter', overlay: { skill: 'review', skills: frozen }, skill_samples: 3 },
+      ],
+      verdicts: [{ ...evalSummary.verdicts[0], variant: 'shorter' }],
+    })
+    render(EvalResults, { props: { run: RUN, agent: AGENT } })
+
+    await waitFor(() => expect(screen.getByTestId('verdict-4')).toBeInTheDocument())
+    expect(screen.getByTestId('verdict-4')).toHaveTextContent('edited review skill (shorter)')
+    expect(screen.getByTestId('objective-table')).toHaveTextContent('edited review skill (stricter)')
+  })
+
   test('a model-only run shows no skill row', async () => {
     render(EvalResults, { props: { run: RUN, agent: AGENT } })
     await waitFor(() => expect(screen.getByTestId('objective-table')).toBeInTheDocument())

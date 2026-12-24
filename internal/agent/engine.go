@@ -1159,6 +1159,14 @@ func skillNames(skills []skill.Skill) []string {
 	return names
 }
 
+// snapshotSkills copies the skill list under the lock: UpdateSkill replaces
+// elements in place, so reading the shared slice after unlocking races it.
+func (e *Engine) snapshotSkills() []skill.Skill {
+	e.skillsMu.RLock()
+	defer e.skillsMu.RUnlock()
+	return append([]skill.Skill(nil), e.skills...)
+}
+
 // turnSkills is the skill list a turn under policy sees: the policy's overlaid
 // snapshot, else the live list. Callers must not modify it.
 func (e *Engine) turnSkills(policy *ExecPolicy) []skill.Skill {
@@ -1996,7 +2004,7 @@ func (e *Engine) DryRun(ctx context.Context, msg adapter.IncomingMessage, policy
 	}
 
 	if len(policy.Skills) > 0 {
-		skills, err := skill.ApplyOverrides(e.Skills(), policy.Skills)
+		skills, err := skill.ApplyOverrides(e.snapshotSkills(), policy.Skills)
 		if err != nil {
 			return nil, fmt.Errorf("dry run: %w", err)
 		}

@@ -12,18 +12,25 @@ type Override struct {
 
 // ApplyOverrides returns a copy of live with each override applied: replaced,
 // added, or removed when its payload is empty. live is never modified. A
-// replaced skill keeps the live skill's Source, Dir and sub-files, since a
-// payload carries only SKILL.md.
+// replaced skill keeps the first live entry's Source, Dir and sub-files, since
+// a payload carries only SKILL.md. LoadDir can load two files under one name,
+// so every entry with that name goes: the override is the only one left.
 func ApplyOverrides(live []Skill, ovs []Override) ([]Skill, error) {
 	out := append([]Skill(nil), live...)
 	for _, ov := range ovs {
 		idx := -1
+		kept := out[:0:0]
 		for i := range out {
-			if out[i].Name == ov.Name {
-				idx = i
-				break
+			if out[i].Name != ov.Name {
+				kept = append(kept, out[i])
+				continue
+			}
+			if idx < 0 {
+				idx = len(kept)
+				kept = append(kept, out[i])
 			}
 		}
+		out = kept
 		if ov.Payload == "" {
 			if idx >= 0 {
 				out = append(out[:idx], out[idx+1:]...)

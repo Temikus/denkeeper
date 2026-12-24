@@ -49,9 +49,10 @@ type VariantMetrics struct {
 	// failed samples is not credited for having fewer chances to misbehave.
 	RiskyWrites          int     `json:"risky_writes"`
 	RiskyWritesPerSample float64 `json:"risky_writes_per_sample"`
-	// SkillSamples counts ok samples that used a skill the run overrides
-	// (Sample.SkillUsed). On a skill run, 0 means the tasks never reached the
-	// skill, so the comparison says nothing about the edit.
+	// SkillSamples counts ok samples that reached the variant's own edited
+	// skill, or any edited skill for a variant without one (Sample.SkillUsed).
+	// 0 on a skill candidate means no successful sample reached the skill, so
+	// the run gives no evidence about the edit.
 	SkillSamples int `json:"skill_samples"`
 
 	SamplesOK     int `json:"samples_ok"`

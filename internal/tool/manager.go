@@ -1187,13 +1187,6 @@ func (m *Manager) Execute(ctx context.Context, call llm.ToolCall) (string, error
 	return res.Text, err
 }
 
-// ExecuteResult runs a single tool call and returns its text and structured
-// content. If the tool is not found locally, it delegates to the parent manager.
-//
-// The name the model called (bare when unique, "<server>__<tool>" when two
-// servers share it) is resolved to its owning server; the server-local name is
-// what goes on the wire. A bare name that two servers claim is never guessed
-// at — it returns ErrAmbiguousTool naming the alternatives.
 // callParams builds a tool call. An eval skill variant's overrides go to
 // in-process servers only: the config-MCP skill reads need them, and an
 // external server must never see candidate skill text.
@@ -1205,6 +1198,13 @@ func callParams(ctx context.Context, local string, arguments map[string]any, inP
 	return params
 }
 
+// ExecuteResult runs a single tool call and returns its text and structured
+// content. If the tool is not found locally, it delegates to the parent manager.
+//
+// The name the model called (bare when unique, "<server>__<tool>" when two
+// servers share it) is resolved to its owning server; the server-local name is
+// what goes on the wire. A bare name that two servers claim is never guessed
+// at — it returns ErrAmbiguousTool naming the alternatives.
 func (m *Manager) ExecuteResult(ctx context.Context, call llm.ToolCall) (res Result, err error) {
 	// Admission to the in-flight set is taken under the same read lock that
 	// resolves the server and snapshots its session: teardown phase 1 flips the

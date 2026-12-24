@@ -118,11 +118,13 @@ func TestGetBlindedItem_LeaksNoIdentity_SkillRun(t *testing.T) {
 
 	traceWith := func(desc, body string) string {
 		raw, err := json.Marshal([]agent.ToolCallRecord{
-			{ToolName: "skill_list", Round: 1, Outcome: "ok", Result: `[{"name":"review","description":"` + desc + `"}]`},
-			{ToolName: "config-pamela__skill_load", Round: 1, Outcome: "ok", Arguments: `{"name":"review"}`, Result: "## Skill: review\n\n" + body},
-			{ToolName: "skill_get", Round: 2, Outcome: "ok", Arguments: `{"name":"review"}`, Result: `{"body":"` + body + `"}`},
-			{ToolName: "skill_read_file", Round: 2, Outcome: "ok", Arguments: `{"skill":"review","file_path":"a.md"}`, Result: body},
+			{ToolName: "skill_list", Round: 1, ServerName: "config-pamela", Outcome: "ok", Result: `[{"name":"review","description":"` + desc + `"}]`},
+			{ToolName: "config-pamela__skill_load", Round: 1, ServerName: "config-pamela", Outcome: "ok", Arguments: `{"name":"review"}`, Result: "## Skill: review\n\n" + body},
+			{ToolName: "skill_get", Round: 2, ServerName: "config-pamela", Outcome: "ok", Arguments: `{"name":"review"}`, Result: `{"body":"` + body + `"}`},
+			{ToolName: "skill_read_file", Round: 2, ServerName: "config-pamela", Outcome: "ok", Arguments: `{"skill":"review","file_path":"a.md"}`, Result: body},
 			{ToolName: "kv_get", Round: 3, Outcome: "ok", Arguments: `{"key":"notes"}`, Result: "three notes"},
+			// An external server's tool of the same name is not a skill read.
+			{ToolName: "notes__skill_get", ServerName: "notes", Round: 3, Outcome: "ok", Arguments: `{"name":"review"}`, Result: "a note titled review"},
 		})
 		if err != nil {
 			t.Fatal(err)
@@ -150,8 +152,8 @@ func TestGetBlindedItem_LeaksNoIdentity_SkillRun(t *testing.T) {
 			}
 		}
 		for _, side := range []BlindedResponse{blinded.ResponseA, blinded.ResponseB} {
-			if len(side.ToolCalls) != 5 {
-				t.Fatalf("item %d: %d tool calls, want all 5 kept", it.ID, len(side.ToolCalls))
+			if len(side.ToolCalls) != 6 {
+				t.Fatalf("item %d: %d tool calls, want all 6 kept", it.ID, len(side.ToolCalls))
 			}
 			for _, call := range side.ToolCalls[:4] {
 				if call.Result != skillTextWithheld || call.Arguments == "" && call.Name != "skill_list" {
@@ -160,6 +162,9 @@ func TestGetBlindedItem_LeaksNoIdentity_SkillRun(t *testing.T) {
 			}
 			if side.ToolCalls[4].Result != "three notes" {
 				t.Errorf("item %d: kv_get result %q, want it kept", it.ID, side.ToolCalls[4].Result)
+			}
+			if side.ToolCalls[5].Result != "a note titled review" {
+				t.Errorf("item %d: external skill_get result %q, want it kept", it.ID, side.ToolCalls[5].Result)
 			}
 		}
 	}
