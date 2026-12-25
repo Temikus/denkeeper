@@ -3,7 +3,7 @@ title: "Dry Runs & Previews"
 description: "Seeing what a skill or schedule would do before it does it."
 slug: "dry-runs"
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-11-22T00:00:00+00:00
+lastmod: 2026-12-26T00:00:00+00:00
 draft: false
 weight: 55
 toc: true
@@ -24,9 +24,9 @@ What changes is everything around it:
 | The message being previewed | Stored, then read back as the last history entry | Sent directly — there is nothing stored to read back |
 | Messages, telemetry, memory | Persisted | Nothing written |
 | Post-turn reviewer, nudges | Run | Skipped |
-| Approvals | Supervised agents prompt | Forced off |
+| Approvals | Supervised agents prompt | Not needed: only read-only tools run |
 | Read-only tools | Execute | Execute |
-| Every other tool | Executes | Returns a suppressed marker |
+| Every other tool | Executes | Returns a suppressed marker, unless you [run tools for real](#running-tools-for-real) |
 | Current date | Now | `as_of`, if given |
 
 For a suppressed call the model is told the call was not executed, that a write can be treated as done, and that a read's result is unknown. To get real data from an external tool in a preview, declare it read-only in its `[tools.*]` entry: set `idempotent = true` if every tool on the server is read-only, list it in `idempotent_tools`, or set `trust_annotations = true` if the server marks it `readOnlyHint`.
@@ -40,6 +40,10 @@ Read-only means the same classification the `restricted` tier uses: the built-in
 
 Both dry-run endpoints therefore sit behind their parent's **write** scope despite persisting nothing.
 {{< /callout >}}
+
+### Running tools for real
+
+Suppressed calls hide what a write would have done. To see it, tick **Run tools for real** in the preview panel, or send `"tools": "live"` to either dry-run endpoint (the default is `"suppress"`). Every call then executes with real side effects, through the agent's own tier and approval chain. A call that would need a human is denied, because a preview cannot ask one. The conversation, telemetry and memory extraction stay off, and nothing is sent to a chat. The panel turns the option off while you compare two models, since the second would see the first one's changes. Eval runs always suppress.
 
 ## Previewing a skill
 
