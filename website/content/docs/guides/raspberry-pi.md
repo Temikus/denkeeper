@@ -3,7 +3,7 @@ title: "Raspberry Pi Deployment"
 description: "Deploy Denkeeper on a Raspberry Pi 5."
 slug: "raspberry-pi"
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-08-21T00:00:00+00:00
+lastmod: 2026-12-26T00:00:00+00:00
 draft: false
 weight: 20
 toc: true
@@ -58,7 +58,7 @@ journalctl -u denkeeper -f
 
 ## Resource usage
 
-Denkeeper is a single static binary (~30 MB). Typical idle memory usage is under 50 MB. LLM calls are offloaded to cloud providers, so the Pi handles only message routing, conversation storage, and tool execution.
+Denkeeper is a single static binary (about 70 MB on disk, a 21 MB download for `linux/arm64`). Typical idle memory usage is under 50 MB. LLM calls are offloaded to cloud providers, so the Pi handles only message routing, conversation storage, and tool execution.
 
 ## Using Ollama locally
 
