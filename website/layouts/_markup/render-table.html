@@ -1,6 +1,6 @@
 {{- /* Hugo's default table markup in a scrollable wrapper, so a wide table
        scrolls on its own on phones and keeps its native table semantics. */ -}}
-<div class="table-scroll" tabindex="0" role="region" aria-label="Table">
+<div class="table-scroll" tabindex="0" role="region" aria-label="Table {{ add .Ordinal 1 }}">
 <table
   {{- range $k, $v := .Attributes }}
     {{- if $v }}
