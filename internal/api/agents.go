@@ -960,6 +960,13 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	if js, ok := s.deps.Memory.(interface {
+		DeleteSkillRevisionsAgent(ctx context.Context, name string) error
+	}); ok {
+		if err := js.DeleteSkillRevisionsAgent(r.Context(), name); err != nil {
+			s.logger.Error("skill undo journal left behind for deleted agent", "agent", name, "error", err)
+		}
+	}
 
 	// Remove from in-memory config.
 	s.deps.Config.Update(func(c *config.Config) {

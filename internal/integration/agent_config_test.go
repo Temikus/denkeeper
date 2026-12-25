@@ -117,7 +117,8 @@ func TestAgentConfig_RenameAgent_MovesSkillJournal(t *testing.T) {
 		},
 	})
 	ctx := context.Background()
-	seeds := map[string]string{"t-work-1": "work", "t-work-2": "work", "t-default": "default"}
+	// t-stale is left under "personal" by an earlier deleted agent; it must not merge in.
+	seeds := map[string]string{"t-work-1": "work", "t-work-2": "work", "t-default": "default", "t-stale": "personal"}
 	for tid, a := range seeds {
 		if _, err := h.Memory.AppendSkillRevision(ctx, agent.SkillRevision{
 			Agent: a, TransitionID: tid, Op: agent.SkillOpUpdate,
@@ -133,7 +134,7 @@ func TestAgentConfig_RenameAgent_MovesSkillJournal(t *testing.T) {
 	}
 
 	// Every row moves, not just the newest; the other agent's stays put.
-	want := map[string]string{"t-work-1": "personal", "t-work-2": "personal", "t-default": "default"}
+	want := map[string]string{"t-work-1": "personal", "t-work-2": "personal", "t-default": "default", "t-stale": ""}
 	for tid, owner := range want {
 		for _, a := range []string{"personal", "work", "default"} {
 			revs, err := h.Memory.TransitionSkillRevisions(ctx, a, tid)
@@ -473,6 +474,37 @@ func TestAgentDelete_Basic(t *testing.T) {
 	rec = h.Do(h.AuthedRequest("GET", "/api/v1/agents/delete-me", nil))
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("get after delete: expected 404, got %d", rec.Code)
+	}
+}
+
+// A deleted agent's skill journal must go with it, or the next agent given its
+// name inherits revisions skill_revert would apply to the wrong skills.
+func TestAgentDelete_DropsSkillJournal(t *testing.T) {
+	h := agentCrudHarness(t)
+	if rec := h.Do(h.AuthedRequest("POST", "/api/v1/agents", map[string]any{"name": "delete-me"})); rec.Code != http.StatusCreated {
+		t.Fatalf("create: expected 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+	ctx := context.Background()
+	for _, a := range []string{"delete-me", "default"} {
+		if _, err := h.Memory.AppendSkillRevision(ctx, agent.SkillRevision{
+			Agent: a, TransitionID: "t", Op: agent.SkillOpUpdate, SkillName: "greet", Actor: agent.SkillActorSelf,
+		}); err != nil {
+			t.Fatalf("seeding revision for %s: %v", a, err)
+		}
+	}
+
+	if rec := h.Do(h.AuthedRequest("DELETE", "/api/v1/agents/delete-me", nil)); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete: expected 204, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	for a, wantN := range map[string]int{"delete-me": 0, "default": 1} {
+		revs, err := h.Memory.TransitionSkillRevisions(ctx, a, "t")
+		if err != nil {
+			t.Fatalf("reading %s: %v", a, err)
+		}
+		if len(revs) != wantN {
+			t.Errorf("revisions under %q = %d, want %d", a, len(revs), wantN)
+		}
 	}
 }
 
