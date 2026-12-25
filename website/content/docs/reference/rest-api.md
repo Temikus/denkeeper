@@ -121,7 +121,7 @@ List all LLM providers with their current configuration (API keys are redacted).
 
 Create a named provider instance. Agents can use it straight away; no restart is needed. If the config has no `default_provider` yet, the new provider becomes the default (`"default": true` in the response).
 
-Create, update and test refuse a plain `http` `base_url` to a non-loopback host while a key is set, unless `allow_insecure_base_url` is `true`.
+A plain `http` `base_url` to a non-loopback host is refused while a key is set, unless `allow_insecure_base_url` is `true`. The same rule applies when you test a provider. An update checks it only when it changes `api_key`, `base_url` or `allow_insecure_base_url`.
 
 **Request body:**
 
@@ -818,7 +818,7 @@ All fields are optional. `mode` is `schedule`, `command`, or `message`; omitted,
 
 `as_of` pins the `## Current Date` in the system prompt. `model` runs the preview against a different model without touching the agent's live configuration.
 
-`tools` is `suppress` (default) or `live`. `live` executes every tool call for real, writes included, through the agent's tier and approval chain; a call that would need a human is denied. Conversation, telemetry and memory extraction stay off either way. See [Running tools for real](/docs/concepts/dry-runs/#running-tools-for-real).
+`tools` is `suppress` (default) or `live`. `live` sends every tool call, writes included, through the agent's tier and approval chain and runs the allowed ones for real; a call that would need a human is denied. Conversation, telemetry and memory extraction stay off either way. See [Running tools for real](/docs/concepts/dry-runs/#running-tools-for-real).
 
 **Response:** a transcript containing `prompt`, `response`, `rounds`, `model`, `requested_model`, `mode`, `tools`, `scheduled_by`, `tokens_total`, `cost_usd`, `suppressed_count`, and a `tool_calls` array in which each entry carries `suppressed` alongside its outcome.
 
@@ -874,7 +874,7 @@ Partially update a schedule. Only provided fields are changed. The schedule is u
 
 **Scope:** `schedules:write`
 
-Preview what a schedule would do when it fires, with the same no-persistence semantics as the skill dry-run above. Accepts the optional `model`, `as_of` and `tools` fields.
+Preview what a schedule would do when it fires, with the same no-persistence semantics as the skill dry-run above. Accepts the optional `model`, `as_of` and `tools` fields. `tools` defaults to `suppress`; `live` runs the schedule's tool calls for real, writes included, as described there.
 
 The preview message is built by the same code the live scheduler uses, so the header, skill, cron expression, and tier match a real firing rather than being reconstructed.
 

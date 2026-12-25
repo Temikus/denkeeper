@@ -20,12 +20,9 @@
 
   // Wide reference tables scroll on their own on phones instead of making the
   // whole page scroll sideways.
-  @include media-breakpoint-down(md) {
-    table {
-      display: block;
-      max-width: 100%;
-      overflow-x: auto;
-    }
+  // Wrapper markup: layouts/_markup/render-table.html.
+  .table-scroll {
+    overflow-x: auto;
   }
 
   // em, so inline code tracks whatever it sits in (prose or a table cell).

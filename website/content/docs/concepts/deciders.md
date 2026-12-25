@@ -143,7 +143,7 @@ model = "typesafe/jev-1.13"
 judge_decider = "jev-judge"
 judge_decider_record_at = 0.9    # winning probability needed to record a verdict
 judge_decider_timeout = "60s"    # a blinded pair is far larger than a tool review
-judge_model = "claude-sonnet-5-6"   # optional: takes what the decider leaves
+judge_model = "anthropic/claude-sonnet-5.6"   # optional: takes what the decider leaves
 ```
 
 Each blinded item is put to the decider as five `a`/`b`/`tie` choice questions, the overall call plus one per rubric dimension, in one call. The verdict is recorded under `judge_ident` `judge_decider` when the winning option's probability reaches `judge_decider_record_at`; a dimension below that bar is omitted from the verdict rather than stored as a coin flip, and the notes carry every probability. Everything else, an uncertain answer, an item over the decider's `max_input_tokens`, a timeout or an error, falls through to `judge_model` or stays pending. Both stages spend against `judge_max_cost_per_run` and land on the run's `judge_cost`.

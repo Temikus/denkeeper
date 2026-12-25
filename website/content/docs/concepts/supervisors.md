@@ -56,7 +56,7 @@ Names that do not match any advertised tool are **warned about and kept**, never
 Two kinds of call are matched more narrowly than by tool name:
 
 - **`persona_memory_manage` and `persona_update`** rules name one operation or section, such as `persona_memory_manage:append` or `persona_update:user`. *Always* on a memory append therefore never approves a replace. The bare name covers everything only in `auto_approve_tools`; permanent rules that v0.52.8 or older saved under the bare name no longer match, so approve those calls again.
-- **`kv_set` and `kv_delete`** on a key that a different scheduled skill last wrote are never covered by a rule. The call goes on to the decider, supervisor or you, and the audit log records `auto_approve_withheld`.
+- **The built-in `kv_set` and `kv_delete`** on a key that a different scheduled skill last wrote are never covered by a rule. The call goes on to the decider, supervisor or you, and the audit log records `auto_approve_withheld`.
 
 ## Supervisor agents
 

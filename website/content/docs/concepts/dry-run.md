@@ -24,7 +24,7 @@ What changes is everything around it:
 | The message being previewed | Stored, then read back as the last history entry | Sent directly — there is nothing stored to read back |
 | Messages, telemetry, memory | Persisted | Nothing written |
 | Post-turn reviewer, nudges | Run | Skipped |
-| Approvals | Supervised agents prompt | Not needed: only read-only tools run |
+| Approvals | Supervised agents prompt | Not needed: only read-only tools run, unless you [run tools for real](#running-tools-for-real) |
 | Read-only tools | Execute | Execute |
 | Every other tool | Executes | Returns a suppressed marker, unless you [run tools for real](#running-tools-for-real) |
 | Current date | Now | `as_of`, if given |
@@ -43,7 +43,7 @@ Both dry-run endpoints therefore sit behind their parent's **write** scope despi
 
 ### Running tools for real
 
-Suppressed calls hide what a write would have done. To see it, tick **Run tools for real** in the preview panel, or send `"tools": "live"` to either dry-run endpoint (the default is `"suppress"`). Every call then executes with real side effects, through the agent's own tier and approval chain. A call that would need a human is denied, because a preview cannot ask one. The conversation, telemetry and memory extraction stay off, and nothing is sent to a chat. The panel turns the option off while you compare two models, since the second would see the first one's changes. Eval runs always suppress.
+Suppressed calls hide what a write would have done. To see it, tick **Run tools for real** in the preview panel, or send `"tools": "live"` to either dry-run endpoint (the default is `"suppress"`). Every call then goes through the agent's own tier and approval chain, and the allowed ones execute with real side effects. A call that would need a human is denied, because a preview cannot ask one. The conversation, telemetry and memory extraction stay off, and nothing is sent to a chat. The panel turns the option off while you compare two models, since the second would see the first one's changes. Eval runs always suppress.
 
 ## Previewing a skill
 
