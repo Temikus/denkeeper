@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -92,7 +93,7 @@ func (s *Server) handleAgentConfigUpdate(w http.ResponseWriter, r *http.Request)
 
 	// Handle rename before other mutations.
 	if input.Name != nil && *input.Name != name {
-		code, msg := s.handleAgentRename(name, *input.Name)
+		code, msg := s.handleAgentRename(r.Context(), name, *input.Name)
 		if code != 0 {
 			writeJSON(w, code, map[string]string{"error": msg})
 			return
@@ -282,7 +283,7 @@ func (s *Server) syncAgentCostLimits(name string, input *agentConfigUpdateInput)
 
 // handleAgentRename validates and executes an agent rename.
 // Returns (0, "") on success, or (httpStatus, errorMessage) on failure.
-func (s *Server) handleAgentRename(oldName, newName string) (int, string) {
+func (s *Server) handleAgentRename(ctx context.Context, oldName, newName string) (int, string) {
 	if !config.ValidResourceName(newName) {
 		return http.StatusBadRequest, "invalid agent name: must be lowercase alphanumeric with hyphens, max 64 chars"
 	}
@@ -293,6 +294,13 @@ func (s *Server) handleAgentRename(oldName, newName string) (int, string) {
 		return http.StatusInternalServerError, "renaming agent: " + err.Error()
 	}
 	s.moveSchedules(oldName, newName)
+	if js, ok := s.deps.Memory.(interface {
+		RenameSkillRevisionsAgent(ctx context.Context, oldName, newName string) error
+	}); ok {
+		if err := js.RenameSkillRevisionsAgent(ctx, oldName, newName); err != nil {
+			s.logger.Error("skill undo journal left under old agent name", "old", oldName, "new", newName, "error", err)
+		}
+	}
 	if s.deps.ConfigPath != "" {
 		if err := config.RenameAgentInConfig(s.deps.ConfigPath, oldName, newName); err != nil {
 			s.logger.Warn("failed to persist agent rename", "old", oldName, "new", newName, "error", err)
@@ -951,6 +959,13 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		s.logger.Error("failed to remove agent from dispatcher after config update", "agent", name, "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+	if js, ok := s.deps.Memory.(interface {
+		DeleteSkillRevisionsAgent(ctx context.Context, name string) error
+	}); ok {
+		if err := js.DeleteSkillRevisionsAgent(r.Context(), name); err != nil {
+			s.logger.Error("skill undo journal left behind for deleted agent", "agent", name, "error", err)
+		}
 	}
 
 	// Remove from in-memory config.

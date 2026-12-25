@@ -1611,6 +1611,35 @@ func (s *SQLiteMemoryStore) TransitionSkillRevisions(ctx context.Context, agent,
 	return revs, nil
 }
 
+// RenameSkillRevisionsAgent moves an agent's journal to its new name, so
+// skill_revert and the self-edited mark still see edits made before a rename.
+// Rows already under newName belong to a deleted agent and are dropped first,
+// or a revert could undo that agent's edit on this one's skills.
+func (s *SQLiteMemoryStore) RenameSkillRevisionsAgent(ctx context.Context, oldName, newName string) error {
+	tx, err := s.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("starting skill revision rename: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, `DELETE FROM skill_revisions WHERE agent = ?`, newName); err != nil {
+		return fmt.Errorf("clearing stale skill revisions for %q: %w", newName, err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE skill_revisions SET agent = ? WHERE agent = ?`, newName, oldName); err != nil {
+		return fmt.Errorf("renaming skill revisions from %q to %q: %w", oldName, newName, err)
+	}
+	return tx.Commit()
+}
+
+// DeleteSkillRevisionsAgent drops a deleted agent's journal, so a later agent
+// given the same name does not inherit its revisions.
+func (s *SQLiteMemoryStore) DeleteSkillRevisionsAgent(ctx context.Context, name string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM skill_revisions WHERE agent = ?`, name); err != nil {
+		return fmt.Errorf("deleting skill revisions for %q: %w", name, err)
+	}
+	return nil
+}
+
 // TurnMessage is one {role, content} pair of context preceding a turn. It is
 // the shape eval task pinned history is stored in.
 type TurnMessage struct {
