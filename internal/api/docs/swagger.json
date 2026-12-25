@@ -9069,6 +9069,96 @@
                 }
             }
         },
+        "/tools/{name}/repin": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Accepts the current descriptor (description, schemas, annotations) of tools whose descriptor changed since it was pinned, and re-enables them. With no tools listed, every changed tool on the server is re-pinned. It pins exactly the descriptor shown in drifted_tools; if the server changed again since, the tool is reported as drifted again. Requires admin, because it decides what the server is trusted to say.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "tools"
+                ],
+                "summary": "Re-pin changed tool descriptors",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Tool server name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Tools to re-pin",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Updated server status",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Temikus_denkeeper_internal_tool.ServerStatus"
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request body",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Tool not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "No changed descriptor to re-pin",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Saving the pins failed",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Tool management not configured",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/tools/{name}/restart": {
             "post": {
                 "security": [
@@ -10857,6 +10947,23 @@
                 }
             }
         },
+        "github_com_Temikus_denkeeper_internal_tool.DescriptorHashes": {
+            "type": "object",
+            "properties": {
+                "annotations": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "input_schema": {
+                    "type": "string"
+                },
+                "output_schema": {
+                    "type": "string"
+                }
+            }
+        },
         "github_com_Temikus_denkeeper_internal_tool.OAuthStatusInfo": {
             "type": "object",
             "properties": {
@@ -10929,6 +11036,13 @@
                         "type": "string"
                     }
                 },
+                "drifted_tools": {
+                    "description": "sorted by tool",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/github_com_Temikus_denkeeper_internal_tool.ToolDrift"
+                    }
+                },
                 "enabled": {
                     "type": "boolean"
                 },
@@ -10971,6 +11085,46 @@
                 },
                 "url": {
                     "description": "redacted",
+                    "type": "string"
+                }
+            }
+        },
+        "github_com_Temikus_denkeeper_internal_tool.ToolDrift": {
+            "type": "object",
+            "properties": {
+                "blocked": {
+                    "description": "Blocked is true when the server pins descriptors (the default): the\ntool is withheld and refused until an operator re-pins it.",
+                    "type": "boolean"
+                },
+                "changed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "detected_at": {
+                    "type": "string"
+                },
+                "hashes": {
+                    "$ref": "#/definitions/github_com_Temikus_denkeeper_internal_tool.DescriptorHashes"
+                },
+                "pinned_description": {
+                    "type": "string"
+                },
+                "pinned_hashes": {
+                    "$ref": "#/definitions/github_com_Temikus_denkeeper_internal_tool.DescriptorHashes"
+                },
+                "pinned_read_only_hint": {
+                    "description": "PinnedReadOnly and ReadOnly are the readOnlyHint values. A tool counts\nas read-only only when both are true, so a false→true flip is not\ntrusted even on a warn-only server.",
+                    "type": "boolean"
+                },
+                "read_only_hint": {
+                    "type": "boolean"
+                },
+                "tool": {
                     "type": "string"
                 }
             }

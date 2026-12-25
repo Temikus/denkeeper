@@ -284,6 +284,7 @@ MCP tool server definitions.
     idempotent = false               # memoize identical calls within one turn (only for all-read-only servers)
     idempotent_tools = []            # per-tool memoization opt-in for mixed read/write servers
     trust_annotations = false        # also memoize tools the server marks readOnlyHint (trusts server self-description)
+    pin_descriptors = true           # disable a tool whose description, schemas or annotations change until accepted (false = warn only, but a readOnlyHint flip to true is still untrusted until accepted)
     env_passthrough = []             # extra parent env vars to forward (stdio); DENKEEPER_* always filtered
     guidance = ""                    # argument rules injected into the system prompt alongside this server's tools (max 2000 bytes)
 

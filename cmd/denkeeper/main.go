@@ -204,6 +204,7 @@ type stores struct {
 	auditStore      *audit.SQLiteStore
 	evalStore       *eval.Store
 	taskStore       *task.Store
+	pinStore        *tool.SQLitePinStore
 }
 
 // initStores creates the memory, approval, and KV stores that share a single
@@ -258,12 +259,23 @@ func initStores(cfg *config.Config, logger *slog.Logger) (stores, error) {
 		return stores{}, fmt.Errorf("initializing task store: %w", err)
 	}
 
+	pinStore, err := tool.NewSQLitePinStore(cfg.Memory.DBPath)
+	if err != nil {
+		_ = taskStore.Close()
+		_ = evalStore.Close()
+		_ = kvStore.Close()
+		_ = approvalStore.Close()
+		_ = memory.Close()
+		return stores{}, fmt.Errorf("initializing tool pin store: %w", err)
+	}
+
 	// Audit store uses a separate DB file to avoid contention with the main store.
 	var auditStore *audit.SQLiteStore
 	if cfg.Audit.AuditEnabled() {
 		auditDBPath := filepath.Join(filepath.Dir(cfg.Memory.DBPath), "audit.db")
 		auditStore, err = audit.NewSQLiteStore(auditDBPath)
 		if err != nil {
+			_ = pinStore.Close()
 			_ = taskStore.Close()
 			_ = evalStore.Close()
 			_ = kvStore.Close()
@@ -281,6 +293,7 @@ func initStores(cfg *config.Config, logger *slog.Logger) (stores, error) {
 		auditStore:      auditStore,
 		evalStore:       evalStore,
 		taskStore:       taskStore,
+		pinStore:        pinStore,
 	}, nil
 }
 
@@ -306,6 +319,9 @@ func opsScheduleSource(s *scheduler.Scheduler) opsreport.ScheduleSource {
 func (s stores) Close() {
 	if s.auditStore != nil {
 		_ = s.auditStore.Close()
+	}
+	if s.pinStore != nil {
+		_ = s.pinStore.Close()
 	}
 	if s.taskStore != nil {
 		_ = s.taskStore.Close()
@@ -650,14 +666,24 @@ func registerDeferredOAuthTools(ctx context.Context, cfg *config.Config, mgr *to
 	return nil
 }
 
-func initSharedTools(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*tool.Manager, string, []cleanupFunc, error) {
+// newSharedToolManager builds the manager that owns external MCP servers.
+// Pins and the auditor go on before any server registers, so drift found at
+// startup is caught and audited.
+func newSharedToolManager(cfg *config.Config, pins tool.PinStore, auditor audit.Emitter, logger *slog.Logger) *tool.Manager {
+	m := tool.NewManager(logger, cfg.MCP)
+	m.SetPinStore(pins)
+	m.Auditor = auditor
+	return m
+}
+
+func initSharedTools(ctx context.Context, cfg *config.Config, pins tool.PinStore, auditor audit.Emitter, logger *slog.Logger) (*tool.Manager, string, []cleanupFunc, error) {
 	var sharedToolMgr *tool.Manager
 	var cleanups []cleanupFunc
 
 	// Helper to ensure sharedToolMgr is initialised exactly once.
 	ensureToolMgr := func() {
 		if sharedToolMgr == nil {
-			sharedToolMgr = tool.NewManager(logger, cfg.MCP)
+			sharedToolMgr = newSharedToolManager(cfg, pins, auditor, logger)
 			cleanups = append(cleanups, func() { _ = sharedToolMgr.Close() })
 		}
 	}
@@ -2324,7 +2350,7 @@ func runServe(_ *cobra.Command, _ []string) error {
 	auditor, auditCloser := initAuditor(ctx, st.auditStore, cfg, logger)
 	defer auditCloser()
 
-	sharedToolMgr, browserProfileDir, cleanups, err := initSharedTools(ctx, cfg, logger)
+	sharedToolMgr, browserProfileDir, cleanups, err := initSharedTools(ctx, cfg, st.pinStore, auditor, logger)
 	for _, fn := range cleanups {
 		defer fn()
 	}
@@ -2334,7 +2360,7 @@ func runServe(_ *cobra.Command, _ []string) error {
 
 	// Ensure shared tool manager exists for the lifecycle manager.
 	if sharedToolMgr == nil {
-		sharedToolMgr = tool.NewManager(logger, cfg.MCP)
+		sharedToolMgr = newSharedToolManager(cfg, st.pinStore, auditor, logger)
 		defer func() { _ = sharedToolMgr.Close() }()
 	}
 

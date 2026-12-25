@@ -526,6 +526,32 @@
 
   let togglingTool = null
 
+  // Descriptor drift: the server changed a tool after it was approved.
+  let confirmRepin = null // { server, tool }
+  let repinning = false
+  let repinError = ''
+
+  const driftPartLabels = {
+    description: 'description',
+    input_schema: 'input schema',
+    output_schema: 'output schema',
+    annotations: 'annotations',
+  }
+
+  async function repinTool(server, toolName) {
+    repinning = true
+    repinError = ''
+    try {
+      await api.repinTools(server, [toolName])
+      confirmRepin = null
+      await loadData()
+    } catch (e) {
+      repinError = e.message
+    } finally {
+      repinning = false
+    }
+  }
+
   async function enableTool(name) {
     togglingTool = name
     error = ''
@@ -823,6 +849,59 @@
       {/if}
     {/snippet}
 
+    {#snippet toolDrift(t)}
+      {#if t.drifted_tools?.length}
+        <div class="tool-drift" role="region" aria-label="Changed tools on {t.name}">
+          <div class="tool-drift-title">
+            {t.drifted_tools.length === 1 ? '1 tool changed' : `${t.drifted_tools.length} tools changed`} since it was approved
+          </div>
+          {#each t.drifted_tools as d (d.tool)}
+            <div class="tool-drift-item">
+              <div class="tool-drift-head">
+                <span class="tool-name mono">{d.tool}</span>
+                <span class="pill">{d.blocked ? 'Disabled until accepted' : 'Warning only'}</span>
+              </div>
+              <p class="tool-drift-what">Changed: {d.changed.map(p => driftPartLabels[p] || p).join(', ')}</p>
+              {#if d.changed.includes('description')}
+                <div class="tool-drift-diff">
+                  <div>
+                    <div class="tool-drift-label">Approved</div>
+                    <p class="tool-drift-text">{d.pinned_description || '(empty)'}</p>
+                  </div>
+                  <div>
+                    <div class="tool-drift-label">Now</div>
+                    <p class="tool-drift-text">{d.description || '(empty)'}</p>
+                  </div>
+                </div>
+              {/if}
+              {#if d.read_only_hint && !d.pinned_read_only_hint}
+                <p class="tool-drift-what">It now says it is read-only. Agents won't treat it as read-only until you accept the change.</p>
+              {/if}
+              {#if confirmRepin?.server === t.name && confirmRepin?.tool === d.tool}
+                <div class="tool-drift-confirm">
+                  <span>Accept the new version of <strong>{d.tool}</strong>? Agents will see it and can call it again.</span>
+                  {#if repinError}
+                    <div class="inline-error" role="alert">{repinError}</div>
+                  {/if}
+                  <div class="tool-drift-actions">
+                    <button class="btn-primary btn-card" onclick={() => repinTool(t.name, d.tool)} disabled={repinning}>
+                      {repinning ? 'Accepting...' : 'Accept'}
+                    </button>
+                    <button class="btn-ghost btn-card" onclick={() => { confirmRepin = null; repinError = '' }} disabled={repinning}>Cancel</button>
+                  </div>
+                </div>
+              {:else}
+                <div class="tool-drift-actions">
+                  <button class="btn-ghost btn-card" onclick={() => { confirmRepin = { server: t.name, tool: d.tool }; repinError = '' }}>Accept change</button>
+                </div>
+              {/if}
+            </div>
+          {/each}
+          <p class="hint">Open "View tools" to see the new input schema; output schema changes are not shown there. To only warn about changes on this server, set pin_descriptors = false under [tools.{t.name}] in denkeeper.toml.</p>
+        </div>
+      {/if}
+    {/snippet}
+
     {#snippet toolGuidance(t)}
       {#if t.guidance}
         <div class="tool-guidance">
@@ -896,6 +975,7 @@
                   </div>
                 </div>
               {:else}
+                {@render toolDrift(t)}
                 {@render toolGuidance(t)}
               {/if}
             </div>
@@ -1586,6 +1666,78 @@
     font-size: 12px;
     color: var(--text-muted);
     margin: 4px 0 0;
+  }
+
+  /* Descriptor drift: same amber as .banner.warning */
+  .tool-drift {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 16px;
+    background: rgba(255, 193, 7, 0.08);
+    border-top: 1px solid rgba(255, 193, 7, 0.35);
+  }
+  .tool-drift:last-child {
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
+  .tool-drift-title {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .tool-drift-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .tool-drift-item + .tool-drift-item {
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 193, 7, 0.2);
+  }
+  .tool-drift-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .tool-drift-what {
+    font-size: 12px;
+    color: var(--text-muted);
+    margin: 0;
+  }
+  .tool-drift-diff {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 8px;
+  }
+  .tool-drift-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+  .tool-drift-text {
+    font-size: 12px;
+    line-height: 1.5;
+    margin: 0;
+    padding: 6px 8px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .tool-drift-confirm {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    font-size: 13px;
+  }
+  .tool-drift-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .tool-drift .hint {
+    margin: 0;
   }
 
   /* Read-only per-server guidance (TOML-authored) */

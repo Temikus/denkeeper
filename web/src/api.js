@@ -213,6 +213,10 @@ export const api = {
   disableTool: name => apiFetch(`/api/v1/tools/${encodeURIComponent(name)}/disable`, { method: 'POST' }),
   toolHealth: name => apiFetch(`/api/v1/tools/${encodeURIComponent(name)}/health`),
   toolDefs: name => apiFetch(`/api/v1/tools/${encodeURIComponent(name)}/defs`),
+  repinTools: (name, tools) => apiFetch(`/api/v1/tools/${encodeURIComponent(name)}/repin`, {
+    method: 'POST',
+    body: JSON.stringify({ tools }),
+  }),
   updateDisabledTools: (name, disabledTools) => apiFetch(`/api/v1/tools/${encodeURIComponent(name)}/disabled-tools`, {
     method: 'PUT',
     body: JSON.stringify({ disabled_tools: disabledTools }),
