@@ -43,6 +43,9 @@ type evalVariantInput struct {
 	Name        string `json:"name"`
 	LLMModel    string `json:"llm_model"`
 	LLMProvider string `json:"llm_provider"`
+	// Skill runs a candidate skill file in place of the live one. A variant
+	// changes a model or a skill, never both.
+	Skill *evalSkillInput `json:"skill,omitempty"`
 }
 
 // evalRunInput creates a run.
@@ -551,16 +554,16 @@ func (s *Server) handleImportEvalTaskSet(w http.ResponseWriter, r *http.Request)
 
 // handleCreateEvalRun godoc
 // @Summary Start an eval comparison run
-// @Description Creates and launches a background run: every task in the set is executed k times against each variant, on the base agent's live engine under the eval execution policy. Reads run for real, writes are suppressed, and nothing is persisted to conversations, telemetry or memory. Costs real tokens, bounded by cost_cap and by [eval] max_concurrent. By convention the first variant is the incumbent (empty overlay = live config) and per-task deltas are measured against it. Pass sample_tasks to run a stratified random subset instead of the whole set; the drawn task ids are pinned on the run, so a task added to the set later cannot retroactively change what the run was measured over.
+// @Description Creates and launches a background run: every task in the set is executed k times against each variant, on the base agent's live engine under the eval execution policy. Reads run for real, writes are suppressed, and nothing is persisted to conversations, telemetry or memory. Costs real tokens, bounded by cost_cap and by [eval] max_concurrent. By convention the first variant is the incumbent (empty overlay = live config) and per-task deltas are measured against it. Pass sample_tasks to run a stratified random subset instead of the whole set; the drawn task ids are pinned on the run, so a task added to the set later cannot retroactively change what the run was measured over. A variant changes a model (llm_model, llm_provider) or a skill (skill: name plus the whole candidate file), never both. A run with skill variants snapshots the live file of every skill they change onto every other variant, so each side runs fixed text, and the judge's copy of each response has skill reads withheld.
 // @Tags eval
 // @Accept json
 // @Produce json
 // @Security BearerAuth
 // @Param body body evalRunInput true "Task set, base agent, and two or more variants"
 // @Success 201 {object} evalRunCreated "Created run with its variants"
-// @Failure 400 {object} map[string]string "Invalid JSON, fewer than two variants, unknown agent/provider/model, or an empty task set"
+// @Failure 400 {object} map[string]string "Invalid JSON, fewer than two variants, unknown agent/provider/model, an invalid candidate skill, or an empty task set"
 // @Failure 404 {object} map[string]string "Task set not found"
-// @Failure 500 {object} map[string]string "Store error"
+// @Failure 500 {object} map[string]string "Store error, or a live skill file that could not be snapshotted"
 // @Failure 503 {object} map[string]string "Eval subsystem not configured, or emergency stop (panic) active"
 // @Router /eval/runs [post]
 func (s *Server) handleCreateEvalRun(w http.ResponseWriter, r *http.Request) {
@@ -590,7 +593,11 @@ func (s *Server) handleCreateEvalRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	variants, errMsg := s.buildEvalVariants(r, e, input.Variants)
+	variants, errMsg, err := s.buildEvalVariants(r, e, input.Variants)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 	if errMsg != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": errMsg})
 		return
@@ -681,38 +688,52 @@ func (s *Server) draftEvalRun(r *http.Request, set *eval.TaskSet, input evalRunI
 // instead of the one call that created it. Models are validated fail-open, the
 // same way dry-run overrides are — a provider's advertised list moves, so only
 // a name it positively does not know is rejected.
-func (s *Server) buildEvalVariants(r *http.Request, e *agent.Engine, inputs []evalVariantInput) ([]eval.Variant, string) {
+func (s *Server) buildEvalVariants(r *http.Request, e *agent.Engine, inputs []evalVariantInput) ([]eval.Variant, string, error) {
 	if len(inputs) < 2 {
-		return nil, "a run needs at least 2 variants to compare"
+		return nil, "a run needs at least 2 variants to compare", nil
 	}
 	router := e.LLMRouter()
 	seen := make(map[string]struct{}, len(inputs))
-	out := make([]eval.Variant, 0, len(inputs))
+	overlays := make([]eval.Overlay, 0, len(inputs))
+	names := make([]string, 0, len(inputs))
 
 	for _, in := range inputs {
 		name := strings.TrimSpace(in.Name)
 		if name == "" {
-			return nil, "every variant needs a name"
+			return nil, "every variant needs a name", nil
 		}
 		if _, dup := seen[name]; dup {
-			return nil, fmt.Sprintf("duplicate variant name %q", name)
+			return nil, fmt.Sprintf("duplicate variant name %q", name), nil
 		}
 		seen[name] = struct{}{}
 
 		if in.LLMProvider != "" && router != nil && !router.HasProvider(in.LLMProvider) {
-			return nil, fmt.Sprintf("variant %q: provider %q is not registered", name, in.LLMProvider)
+			return nil, fmt.Sprintf("variant %q: provider %q is not registered", name, in.LLMProvider), nil
 		}
 		if errMsg := s.validateModelOverride(r.Context(), e, in.LLMModel); errMsg != "" {
-			return nil, fmt.Sprintf("variant %q: %s", name, errMsg)
+			return nil, fmt.Sprintf("variant %q: %s", name, errMsg), nil
 		}
 
-		overlay, err := json.Marshal(eval.Overlay{Model: in.LLMModel, Provider: in.LLMProvider})
-		if err != nil {
-			return nil, fmt.Sprintf("variant %q: encoding overlay: %v", name, err)
+		ov, errMsg := s.variantOverlay(in)
+		if errMsg != "" {
+			return nil, fmt.Sprintf("variant %q: %s", name, errMsg), nil
 		}
-		out = append(out, eval.Variant{Name: name, Overlay: string(overlay)})
+		overlays = append(overlays, ov)
+		names = append(names, name)
 	}
-	return out, ""
+	if err := freezeEvalSkills(e, overlays); err != nil {
+		return nil, "", err
+	}
+
+	out := make([]eval.Variant, 0, len(overlays))
+	for i, ov := range overlays {
+		overlay, err := json.Marshal(ov)
+		if err != nil {
+			return nil, fmt.Sprintf("variant %q: encoding overlay: %v", names[i], err), nil
+		}
+		out = append(out, eval.Variant{Name: names[i], Overlay: string(overlay)})
+	}
+	return out, "", nil
 }
 
 // handleListEvalRuns godoc

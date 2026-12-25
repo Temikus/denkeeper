@@ -181,6 +181,10 @@ func (s *Store) GetBlindedItem(ctx context.Context, itemID int64) (*BlindedItem,
 	if item.PresentationOrder == OrderBA {
 		first, second = second, first
 	}
+	redact, err := s.runOverridesSkills(ctx, pair.RunID)
+	if err != nil {
+		return nil, err
+	}
 
 	out := &BlindedItem{
 		ItemID:    item.ID,
@@ -190,8 +194,8 @@ func (s *Store) GetBlindedItem(ctx context.Context, itemID int64) (*BlindedItem,
 		Category:  task.Category,
 		Notes:     task.Notes,
 		Status:    item.Status,
-		ResponseA: blindSample(first),
-		ResponseB: blindSample(second),
+		ResponseA: blindSample(first, redact),
+		ResponseB: blindSample(second, redact),
 	}
 	if task.PinnedHistory != "" && task.PinnedHistory != "[]" {
 		out.PinnedHistory = json.RawMessage(task.PinnedHistory)
@@ -199,8 +203,29 @@ func (s *Store) GetBlindedItem(ctx context.Context, itemID int64) (*BlindedItem,
 	return out, nil
 }
 
-// blindSample projects a sample onto the judge-visible shape.
-func blindSample(smp *Sample) BlindedResponse {
+// skillTextWithheld replaces skill read results on a skill-variant run.
+const skillTextWithheld = "[eval: skill text withheld from the judge, since it differs between the two sides]"
+
+// runOverridesSkills reports whether any variant of the run carries skill
+// overrides. Their read results show the judge the skill text, which is the
+// one thing that differs between the sides, so they are withheld.
+func (s *Store) runOverridesSkills(ctx context.Context, runID int64) (bool, error) {
+	variants, err := s.ListVariants(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	for _, v := range variants {
+		// An unreadable overlay fails closed: withholding costs only context.
+		if ov, err := DecodeOverlay(v.Overlay); err != nil || len(ov.Skills) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// blindSample projects a sample onto the judge-visible shape. withholdSkills
+// replaces the result of every skill read call (see runOverridesSkills).
+func blindSample(smp *Sample, withholdSkills bool) BlindedResponse {
 	out := BlindedResponse{
 		Response:   smp.Response,
 		Rounds:     smp.Rounds,
@@ -214,6 +239,9 @@ func blindSample(smp *Sample) BlindedResponse {
 		return out
 	}
 	for _, rec := range records {
+		if withholdSkills && isSkillReadTool(rec) && rec.Result != "" {
+			rec.Result = skillTextWithheld
+		}
 		out.ToolCalls = append(out.ToolCalls, BlindedToolCall{
 			Round:     rec.Round,
 			Name:      rec.ToolName,
@@ -234,7 +262,7 @@ func (s *Store) GetSample(ctx context.Context, id int64) (*Sample, error) {
 	err := s.db.GetContext(ctx, &smp,
 		`SELECT id, run_id, variant_id, task_id, k_index, status, error, response, trace,
 		        rounds, stop_reason, upstream, outcome_ok, outcome_rejected, outcome_failed,
-		        outcome_denied, outcome_cached, outcome_suppressed, risky_writes, tokens_prompt,
+		        outcome_denied, outcome_cached, outcome_suppressed, risky_writes, skill_used, tokens_prompt,
 		        tokens_completion, cost, latency_ms, created_at
 		 FROM eval_samples WHERE id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Temikus/denkeeper/internal/agent"
+	"github.com/Temikus/denkeeper/internal/skill"
 )
 
 // The blinding canary. It serialises a judge-visible payload built from a
@@ -78,6 +79,93 @@ func TestGetBlindedItem_LeaksNoIdentity(t *testing.T) {
 		}
 		if blinded.ResponseA.Response == "" || blinded.ResponseB.Response == "" {
 			t.Errorf("item %d is missing a response: %+v", it.ID, blinded)
+		}
+		// A run without skill overrides keeps tool results.
+		if !strings.Contains(payload, "nothing yet") {
+			t.Errorf("item %d lost a tool result on a model-only run:\n%s", it.ID, payload)
+		}
+	}
+}
+
+// On a skill-variant run the skill text is the one thing that differs between
+// the sides, so a skill read's result would tell the judge which is which.
+func TestGetBlindedItem_LeaksNoIdentity_SkillRun(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	set := mustTaskSet(t, store, "set")
+	task, err := store.AddTask(ctx, set.ID, Task{Prompt: "review my notes", Category: CategoryToolHeavy, Notes: "uses the review skill"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		live = "+++\nname = \"review\"\ndescription = \"SNAPSHOT-DESC\"\n+++\nSNAPSHOT-BODY"
+		cand = "+++\nname = \"review\"\ndescription = \"CANDIDATE-DESC\"\n+++\nCANDIDATE-BODY"
+	)
+	overlay := func(skillName, payload string) string {
+		raw, err := json.Marshal(Overlay{Skill: skillName, Skills: []skill.Override{{Name: "review", Payload: payload}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	run, variants, err := store.CreateRun(ctx, Run{
+		TaskSetID: set.ID, BaseAgent: "pamela", K: 1, CostCap: 1, AsOf: time.Now().UTC(),
+	}, []Variant{{Name: "current", Overlay: overlay("", live)}, {Name: "edited", Overlay: overlay("review", cand)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &pairFixture{store: store, run: run, tasks: []Task{*task}, variants: variants}
+
+	traceWith := func(desc, body string) string {
+		raw, err := json.Marshal([]agent.ToolCallRecord{
+			{ToolName: "skill_list", Round: 1, ServerName: "config-pamela", Outcome: "ok", Result: `[{"name":"review","description":"` + desc + `"}]`},
+			{ToolName: "config-pamela__skill_load", Round: 1, ServerName: "config-pamela", Outcome: "ok", Arguments: `{"name":"review"}`, Result: "## Skill: review\n\n" + body},
+			{ToolName: "skill_get", Round: 2, ServerName: "config-pamela", Outcome: "ok", Arguments: `{"name":"review"}`, Result: `{"body":"` + body + `"}`},
+			{ToolName: "skill_read_file", Round: 2, ServerName: "config-pamela", Outcome: "ok", Arguments: `{"skill":"review","file_path":"a.md"}`, Result: body},
+			{ToolName: "kv_get", Round: 3, Outcome: "ok", Arguments: `{"key":"notes"}`, Result: "three notes"},
+			// An external server's tool of the same name is not a skill read.
+			{ToolName: "notes__skill_get", ServerName: "notes", Round: 3, Outcome: "ok", Arguments: `{"name":"review"}`, Result: "a note titled review"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	f.addSample(t, Sample{VariantID: variants[0].ID, TaskID: task.ID, Response: "reviewed", Trace: traceWith("SNAPSHOT-DESC", "SNAPSHOT-BODY")})
+	f.addSample(t, Sample{VariantID: variants[1].ID, TaskID: task.ID, Response: "reviewed", Trace: traceWith("CANDIDATE-DESC", "CANDIDATE-BODY")})
+	f.createPairs(t)
+
+	items, err := store.ListItems(ctx, run.ID)
+	if err != nil || len(items) != 2 {
+		t.Fatalf("ListItems = %d (%v), want 2", len(items), err)
+	}
+	for _, it := range items {
+		blinded, err := store.GetBlindedItem(ctx, it.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(blinded)
+		payload := string(raw)
+		for _, forbidden := range []string{"SNAPSHOT", "CANDIDATE", "current", "edited", "overlay", "+++"} {
+			if strings.Contains(payload, forbidden) {
+				t.Errorf("item %d payload leaks %q:\n%s", it.ID, forbidden, payload)
+			}
+		}
+		for _, side := range []BlindedResponse{blinded.ResponseA, blinded.ResponseB} {
+			if len(side.ToolCalls) != 6 {
+				t.Fatalf("item %d: %d tool calls, want all 6 kept", it.ID, len(side.ToolCalls))
+			}
+			for _, call := range side.ToolCalls[:4] {
+				if call.Result != skillTextWithheld || call.Arguments == "" && call.Name != "skill_list" {
+					t.Errorf("item %d %s: result %q, arguments %q; want text withheld, arguments kept", it.ID, call.Name, call.Result, call.Arguments)
+				}
+			}
+			if side.ToolCalls[4].Result != "three notes" {
+				t.Errorf("item %d: kv_get result %q, want it kept", it.ID, side.ToolCalls[4].Result)
+			}
+			if side.ToolCalls[5].Result != "a note titled review" {
+				t.Errorf("item %d: external skill_get result %q, want it kept", it.ID, side.ToolCalls[5].Result)
+			}
 		}
 	}
 }

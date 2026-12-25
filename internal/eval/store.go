@@ -19,6 +19,8 @@ import (
 
 	"github.com/jmoiron/sqlx"
 	_ "modernc.org/sqlite"
+
+	"github.com/Temikus/denkeeper/internal/skill"
 )
 
 // ErrNotFound is the sentinel every lookup wraps when the addressed row does
@@ -228,6 +230,7 @@ CREATE TABLE IF NOT EXISTS eval_samples (
     outcome_cached     INTEGER NOT NULL DEFAULT 0,
     outcome_suppressed INTEGER NOT NULL DEFAULT 0,
     risky_writes       INTEGER NOT NULL DEFAULT 0,
+    skill_used         INTEGER NOT NULL DEFAULT 0,
     tokens_prompt      INTEGER NOT NULL DEFAULT 0,
     tokens_completion  INTEGER NOT NULL DEFAULT 0,
     cost               REAL    NOT NULL DEFAULT 0,
@@ -313,6 +316,9 @@ var evalMigrations = []string{
 	// risky_writes: suppressed calls flagged as hazardous to live state (#533).
 	// Older samples read 0, so a run recorded before this has no safety signal.
 	`ALTER TABLE eval_samples ADD COLUMN risky_writes INTEGER NOT NULL DEFAULT 0`,
+	// skill_used: the sample put a skill its variant overrides in the prompt
+	// or loaded it (#682).
+	`ALTER TABLE eval_samples ADD COLUMN skill_used INTEGER NOT NULL DEFAULT 0`,
 }
 
 // TaskSet is a named collection of eval tasks.
@@ -435,6 +441,14 @@ type Variant struct {
 type Overlay struct {
 	Model    string `json:"llm_model,omitempty"`
 	Provider string `json:"llm_provider,omitempty"`
+	// Skill names the skill this variant changes; Skills holds its payload.
+	// Empty on the baseline and on model variants.
+	Skill string `json:"skill,omitempty"`
+	// Skills are the skill files the variant runs instead of the live ones:
+	// its own candidate, plus a snapshot taken at run creation of every other
+	// skill the run's variants change, so a mid-run edit to a live skill
+	// cannot reach one side only. An empty payload means the skill is absent.
+	Skills []skill.Override `json:"skills,omitempty"`
 }
 
 // Sample is one (task, variant, k) execution.
@@ -464,7 +478,12 @@ type Sample struct {
 	OutcomeCached     int `db:"outcome_cached"     json:"outcome_cached"`
 	OutcomeSuppressed int `db:"outcome_suppressed" json:"outcome_suppressed"`
 	// RiskyWrites counts suppressed calls carrying an agent.Risk* flag.
-	RiskyWrites      int       `db:"risky_writes"       json:"risky_writes"`
+	RiskyWrites int `db:"risky_writes"       json:"risky_writes"`
+	// SkillUsed: the turn had its variant's edited skill (any edited skill,
+	// for a variant without its own) in the prompt, or read it by name with
+	// skill_load, skill_get or skill_read_file. Always false on runs without
+	// skill overrides.
+	SkillUsed        bool      `db:"skill_used" json:"skill_used"`
 	TokensPrompt     int       `db:"tokens_prompt"      json:"tokens_prompt"`
 	TokensCompletion int       `db:"tokens_completion"  json:"tokens_completion"`
 	Cost             float64   `db:"cost"               json:"cost"`
@@ -1077,13 +1096,13 @@ func (s *Store) AddSample(ctx context.Context, smp Sample) (*Sample, error) {
 		`INSERT INTO eval_samples
 		   (run_id, variant_id, task_id, k_index, status, error, response, trace, rounds,
 		    stop_reason, upstream, outcome_ok, outcome_rejected, outcome_failed, outcome_denied,
-		    outcome_cached, outcome_suppressed, risky_writes, tokens_prompt, tokens_completion,
+		    outcome_cached, outcome_suppressed, risky_writes, skill_used, tokens_prompt, tokens_completion,
 		    cost, latency_ms, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		smp.RunID, smp.VariantID, smp.TaskID, smp.KIndex, smp.Status, smp.Error,
 		smp.Response, smp.Trace, smp.Rounds, smp.StopReason, smp.Upstream,
 		smp.OutcomeOK, smp.OutcomeRejected, smp.OutcomeFailed, smp.OutcomeDenied,
-		smp.OutcomeCached, smp.OutcomeSuppressed, smp.RiskyWrites, smp.TokensPrompt, smp.TokensCompletion,
+		smp.OutcomeCached, smp.OutcomeSuppressed, smp.RiskyWrites, smp.SkillUsed, smp.TokensPrompt, smp.TokensCompletion,
 		smp.Cost, smp.LatencyMs, smp.CreatedAt)
 	if err != nil {
 		return nil, fmt.Errorf("adding sample for run %d: %w", smp.RunID, err)
@@ -1146,7 +1165,7 @@ func (s *Store) selectSamples(ctx context.Context, runID int64, tail string, arg
 	out := []Sample{}
 	query := `SELECT id, run_id, variant_id, task_id, k_index, status, error, response, trace,
 	                 rounds, stop_reason, upstream, outcome_ok, outcome_rejected, outcome_failed,
-	                 outcome_denied, outcome_cached, outcome_suppressed, risky_writes, tokens_prompt,
+	                 outcome_denied, outcome_cached, outcome_suppressed, risky_writes, skill_used, tokens_prompt,
 	                 tokens_completion, cost, latency_ms, created_at
 	          FROM eval_samples` + tail
 	if err := s.db.SelectContext(ctx, &out, query, args...); err != nil {

@@ -58,15 +58,20 @@ func (e *Engine) skillSchedules() map[string][]string {
 // buildSkillIndexSection lists every skill in the prompt, matched or not. It
 // must not read the message, the match result, the tool registry or the clock:
 // the text sits in the prompt-cache prefix and has to repeat byte for byte.
-func (e *Engine) buildSkillIndexSection() string {
+func (e *Engine) buildSkillIndexSection(policy *ExecPolicy) string {
 	if !e.SkillIndexEnabled() {
 		return ""
 	}
 	schedules := e.skillSchedules()
-	// Render under the lock: UpdateSkill writes elements in place.
-	e.skillsMu.RLock()
-	section := skill.BuildIndexSection(e.skills, schedules, e.AlwaysOnSkills())
-	e.skillsMu.RUnlock()
+	var section string
+	if policy != nil && policy.skills != nil {
+		section = skill.BuildIndexSection(policy.skills, schedules, e.AlwaysOnSkills())
+	} else {
+		// Render under the lock: UpdateSkill writes elements in place.
+		e.skillsMu.RLock()
+		section = skill.BuildIndexSection(e.skills, schedules, e.AlwaysOnSkills())
+		e.skillsMu.RUnlock()
+	}
 	if section == "" {
 		return ""
 	}
