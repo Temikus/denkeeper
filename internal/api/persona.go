@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+
+	"github.com/Temikus/denkeeper/internal/agent"
 )
 
 // handleGetPersona godoc
@@ -97,7 +99,7 @@ func (s *Server) handleUpdatePersona(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := e.SavePersonaSection(section, input.Content); err != nil {
+	if err := e.SavePersonaSection(agent.PersonaActorUser, section, input.Content); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("saving persona section: %v", err)})
 		return
 	}

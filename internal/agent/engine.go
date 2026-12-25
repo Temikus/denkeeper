@@ -416,6 +416,10 @@ type Engine struct {
 	supervisorToolDescLen     atomic.Int64 // tool description chars in the prompt
 	supervisorMaxArgsBytes    atomic.Int64 // largest arguments payload reviewed
 
+	// personaWriteMu serialises memory writes so each audit event's before
+	// and after belong to its own write.
+	personaWriteMu sync.Mutex
+
 	// Reviewer runs post-turn background reviews. Set via SetReviewer.
 	reviewer      *Engine
 	reviewMaxIter int
@@ -1267,31 +1271,78 @@ func (e *Engine) PersonaSection(section string) (content string, editable bool, 
 	return e.persona.GetSection(section)
 }
 
-// SavePersonaSection writes content to the named persona section.
+// Persona write actors, named as in the skill undo journal: the agent's own
+// tools, its post-turn reviewer, or a person through REST or external MCP.
+const (
+	PersonaActorSelf     = "self"
+	PersonaActorReviewer = "reviewer"
+	PersonaActorUser     = "user"
+)
+
+// SavePersonaSection writes content to the named persona section. A memory
+// write is audited with actor.
 // Returns an error if no persona is configured.
-func (e *Engine) SavePersonaSection(section, content string) error {
+func (e *Engine) SavePersonaSection(actor, section, content string) error {
 	if e.persona == nil {
 		return fmt.Errorf("no persona configured for agent %q", e.name)
 	}
-	return e.persona.Save(section, content)
+	if !strings.EqualFold(strings.TrimSpace(section), "memory") {
+		return e.persona.Save(section, content)
+	}
+	return e.writeMemory(actor, "replace", func() error { return e.persona.Save(section, content) })
 }
 
 // AppendMemoryEntry adds a new entry to the persona's MEMORY.md.
 // Returns an error if no persona is configured.
-func (e *Engine) AppendMemoryEntry(entry string) error {
+func (e *Engine) AppendMemoryEntry(actor, entry string) error {
 	if e.persona == nil {
 		return fmt.Errorf("no persona configured for agent %q", e.name)
 	}
-	return e.persona.AppendMemoryEntry(entry)
+	return e.writeMemory(actor, "append", func() error { return e.persona.AppendMemoryEntry(entry) })
 }
 
 // RemoveMemoryEntry removes a memory entry by heading from the persona's MEMORY.md.
 // Returns an error if no persona is configured.
-func (e *Engine) RemoveMemoryEntry(heading string) error {
+func (e *Engine) RemoveMemoryEntry(actor, heading string) error {
 	if e.persona == nil {
 		return fmt.Errorf("no persona configured for agent %q", e.name)
 	}
-	return e.persona.RemoveMemoryEntry(heading)
+	return e.writeMemory(actor, "remove", func() error { return e.persona.RemoveMemoryEntry(heading) })
+}
+
+// maxMemoryAuditText caps each of before and after in a memory write event.
+const maxMemoryAuditText = 64 * 1024
+
+// writeMemory runs one memory write and audits it with the memory before and
+// after, so a self-granted permission stays visible after the fact (#530).
+// personaWriteMu makes before and after belong to this write: every writer,
+// the reviewer included, goes through this engine's methods.
+func (e *Engine) writeMemory(actor, operation string, write func() error) error {
+	e.personaWriteMu.Lock()
+	defer e.personaWriteMu.Unlock()
+	before, _, _, _ := e.persona.GetSection("memory")
+	if err := write(); err != nil {
+		return err
+	}
+	after, _, _, _ := e.persona.GetSection("memory")
+	detail := map[string]any{"operation": operation, "actor": actor}
+	for k, v := range map[string]string{"before": before, "after": after} {
+		if len(v) > maxMemoryAuditText {
+			v = v[:maxMemoryAuditText]
+			detail[k+"_truncated"] = true
+		}
+		detail[k] = v
+	}
+	detailJSON, _ := json.Marshal(detail)
+	e.emitAudit(context.Background(), audit.Event{
+		Category: audit.CategoryPersona,
+		Action:   "memory_write",
+		Summary:  operation,
+		Detail:   string(detailJSON),
+		Status:   audit.StatusOK,
+		Source:   actor,
+	})
+	return nil
 }
 
 // buildSystemPromptResult holds the system prompt and the skills that were
@@ -1325,7 +1376,7 @@ You have tools to manage your persona sections. Use them proactively:
 - **Soul** (persona_update): If your core personality or values should genuinely evolve based on experience, update your soul. Do this rarely and thoughtfully.
 - **Identity** (persona_update): If your name, emoji, or theme should change, update identity metadata.
 
-User/soul/identity updates may require approval depending on your permission tier. Memory writes are always direct.`
+User/soul/identity updates may require approval depending on your permission tier.`
 	} else {
 		base = e.fallbackPrompt
 	}
@@ -3609,9 +3660,11 @@ func (o approvalOutcome) afterReviewerError(reviewer string) approvalOutcome {
 // auto-approve rules → decider (acts in enforce mode, audit only in shadow) →
 // supervisor review → human approval.
 func (e *Engine) resolveSupervisedApproval(ctx context.Context, tc llm.ToolCall, round int, convID string, run turnRun, onEvent ChatEventFunc) approvalOutcome {
-	// Stage 1: Auto-approve rules.
-	if autoApproved, scope := e.approvals.ShouldAutoApprove(ctx, e.name, tc.Function.Name, convID); autoApproved {
-		e.logger.Info("tool auto-approved", "tool", tc.Function.Name, "scope", scope)
+	// Stage 1: Auto-approve rules. A rule never covers a KV write to a key
+	// another scheduled skill last wrote; that call goes on to review.
+	ruleKey := approval.RuleKey(tc.Function.Name, tc.Function.Arguments)
+	if autoApproved, scope := e.approvals.ShouldAutoApprove(ctx, e.name, ruleKey, convID); autoApproved && !e.withholdAutoApprove(ctx, tc, scope, round, convID) {
+		e.logger.Info("tool auto-approved", "tool", tc.Function.Name, "rule", ruleKey, "scope", scope)
 		if onEvent != nil {
 			onEvent(ChatEvent{
 				Type:           "tool_approval",
@@ -3623,7 +3676,7 @@ func (e *Engine) resolveSupervisedApproval(ctx context.Context, tc llm.ToolCall,
 				ApprovalScope:  string(scope),
 			})
 		}
-		e.auditAutoApprove(ctx, tc.Function.Name, string(scope), round, convID)
+		e.auditAutoApprove(ctx, tc.Function.Name, ruleKey, string(scope), round, convID)
 		return approvalApproved
 	}
 
@@ -3699,12 +3752,16 @@ func (e *Engine) resolveHumanOnlyApproval(ctx context.Context, tc llm.ToolCall, 
 // log line, so a rule quietly doing all the work (or quietly never being
 // created) was invisible in the audit trail. detail.scope makes config-blessed
 // calls distinguishable and filterable.
-func (e *Engine) auditAutoApprove(ctx context.Context, toolName, scope string, round int, convID string) {
-	detail, _ := json.Marshal(map[string]any{
+func (e *Engine) auditAutoApprove(ctx context.Context, toolName, ruleKey, scope string, round int, convID string) {
+	d := map[string]any{
 		"tool":  toolName,
 		"scope": scope,
 		"round": round,
-	})
+	}
+	if ruleKey != toolName {
+		d["rule"] = ruleKey
+	}
+	detail, _ := json.Marshal(d)
 	e.emitAudit(ctx, audit.Event{
 		Category:       audit.CategoryApproval,
 		Action:         "auto_approve",

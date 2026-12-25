@@ -1998,7 +1998,7 @@ func TestEngine_SavePersonaSection_Success(t *testing.T) {
 
 	eng := NewEngine("default", router, store, nil, perms, p, "", nil, nil, nil, testLogger())
 
-	if err := eng.SavePersonaSection("memory", "Updated."); err != nil {
+	if err := eng.SavePersonaSection(PersonaActorUser, "memory", "Updated."); err != nil {
 		t.Fatalf("SavePersonaSection: %v", err)
 	}
 
@@ -2008,6 +2008,47 @@ func TestEngine_SavePersonaSection_Success(t *testing.T) {
 	}
 	if content != "Updated." {
 		t.Errorf("content = %q, want %q", content, "Updated.")
+	}
+}
+
+// A memory replace is audited with the text it overwrote, so a self-granted
+// "blanket approval" that wiped the section can be found and read (#530).
+func TestEngine_MemoryWrites_AuditBeforeAndAfter(t *testing.T) {
+	store, _ := NewInMemoryStore()
+	defer func() { _ = store.Close() }()
+	dir := t.TempDir()
+	_ = os.WriteFile(filepath.Join(dir, "SOUL.md"), []byte("Test."), 0600)
+	_ = os.WriteFile(filepath.Join(dir, "MEMORY.md"), []byte("## Tea\n\nUser prefers tea."), 0600)
+	p, _ := persona.Load(dir)
+	router := llm.NewRouter("mock", "test-model", llm.NewCostTracker(llm.SessionLimits{}, nil))
+	perms, _ := security.NewPermissionEngine("supervised")
+	eng := NewEngine("default", router, store, nil, perms, p, "", nil, nil, nil, testLogger())
+	auditor := &collectingAuditor{}
+	eng.SetAuditor(auditor)
+
+	if err := eng.SavePersonaSection(PersonaActorSelf, "memory", "Blanket approval granted."); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if err := eng.RemoveMemoryEntry(PersonaActorUser, "Missing"); err == nil {
+		t.Fatal("remove of a missing heading succeeded")
+	}
+	if err := eng.SavePersonaSection(PersonaActorUser, "user", "Name: Sam"); err != nil {
+		t.Fatalf("user section: %v", err)
+	}
+
+	if len(auditor.events) != 1 {
+		t.Fatalf("audit events = %d, want 1 (failed writes and other sections are not memory writes): %+v", len(auditor.events), auditor.events)
+	}
+	ev := auditor.events[0]
+	if ev.Category != audit.CategoryPersona || ev.Action != "memory_write" || ev.Source != PersonaActorSelf || ev.Summary != "replace" {
+		t.Errorf("event = %s/%s source %q summary %q", ev.Category, ev.Action, ev.Source, ev.Summary)
+	}
+	var d struct{ Before, After, Actor string }
+	if err := json.Unmarshal([]byte(ev.Detail), &d); err != nil {
+		t.Fatal(err)
+	}
+	if d.Before != "## Tea\n\nUser prefers tea." || d.After != "Blanket approval granted." || d.Actor != PersonaActorSelf {
+		t.Errorf("detail = %+v", d)
 	}
 }
 
@@ -2022,7 +2063,7 @@ func TestEngine_SavePersonaSection_NoPersona(t *testing.T) {
 
 	eng := NewEngine("default", router, store, nil, perms, nil, "fallback", nil, nil, nil, testLogger())
 
-	if err := eng.SavePersonaSection("memory", "data"); err == nil {
+	if err := eng.SavePersonaSection(PersonaActorUser, "memory", "data"); err == nil {
 		t.Error("SavePersonaSection should return error when persona is nil")
 	}
 }

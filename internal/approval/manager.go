@@ -379,7 +379,7 @@ func (m *Manager) createAutoApproveFromCallback(ctx context.Context, action Call
 	if req.Kind != ActionKindToolCall {
 		return
 	}
-	toolName := ExtractToolName(req.Summary)
+	toolName := RequestRuleKey(req)
 	if toolName == "" {
 		return
 	}
@@ -575,8 +575,11 @@ func sessionRuleKey(agentName, conversationID, toolName string) string {
 	return agentName + "\x00" + conversationID + "\x00" + toolName
 }
 
-// ShouldAutoApprove checks whether the given tool call should be auto-approved.
-// Returns (true, scope) on match, (false, "") on no match.
+// ShouldAutoApprove checks whether a call's rule key (RuleKey) is
+// auto-approved. Returns (true, scope) on match, (false, "") on no match. An
+// empty key matches nothing. Only a config rule may name an operation-keyed
+// tool bare, meaning all its operations; session and permanent rules match
+// the key exactly, so an older bare rule for such a tool matches nothing.
 //
 // All three scopes answer the same yes/no question, so the order cannot change
 // an approve/deny outcome — it decides scope attribution and cost. Config is
@@ -584,6 +587,9 @@ func sessionRuleKey(agentName, conversationID, toolName string) string {
 // and audit (stable across sessions, never mis-attributed to a 15-minute
 // session rule) and so the hottest recurring calls skip the SQLite lookup.
 func (m *Manager) ShouldAutoApprove(ctx context.Context, agentName, toolName, conversationID string) (bool, AutoApproveScope) {
+	if toolName == "" {
+		return false, ""
+	}
 	// 1. Config rules (TOML-declared, process-wide, replaced only by config load).
 	if m.matchConfigRule(agentName, toolName) {
 		return true, ScopeConfig
@@ -617,7 +623,12 @@ func (m *Manager) matchConfigRule(agentName, toolName string) bool {
 	if !ok {
 		return false
 	}
-	_, ok = tools[toolName]
+	if _, ok = tools[toolName]; ok {
+		return true
+	}
+	if tool := RuleTool(toolName); tool != "" {
+		_, ok = tools[tool]
+	}
 	return ok
 }
 
@@ -672,7 +683,7 @@ func (m *Manager) SetConfigRules(ctx context.Context, rules map[string][]string)
 		return added[i].tool < added[j].tool
 	})
 	for _, p := range added {
-		m.autoResolvePending(ctx, p.agent, p.tool)
+		m.autoResolvePending(ctx, p.agent, p.tool, true)
 	}
 }
 
@@ -704,7 +715,7 @@ func (m *Manager) AddSessionRule(ctx context.Context, agentName, toolName, conve
 		"agent", agentName, "tool", toolName, "conversation", conversationID,
 		"by", createdBy, "expires_at", expiresAt.Format(time.RFC3339))
 	m.auditRuleCreated(ctx, agentName, toolName, ScopeSession, conversationID, createdBy)
-	m.autoResolvePending(ctx, agentName, toolName)
+	m.autoResolvePending(ctx, agentName, toolName, false)
 }
 
 // AddPermanentRule creates a persistent auto-approve rule for the given agent+tool.
@@ -725,7 +736,7 @@ func (m *Manager) AddPermanentRule(ctx context.Context, agentName, toolName, cre
 	m.logger.Info("permanent auto-approve rule added",
 		"id", rule.ID, "agent", agentName, "tool", toolName, "by", createdBy)
 	m.auditRuleCreated(ctx, agentName, toolName, ScopePermanent, "", createdBy)
-	m.autoResolvePending(ctx, agentName, toolName)
+	m.autoResolvePending(ctx, agentName, toolName, false)
 	return &rule, nil
 }
 
@@ -746,10 +757,11 @@ func (m *Manager) auditRuleCreated(ctx context.Context, agentName, toolName stri
 	})
 }
 
-// autoResolvePending approves all pending approvals for the given agent+tool.
-// Called after an auto-approve rule is created so that already-queued approvals
-// for the same tool are resolved instead of going stale.
-func (m *Manager) autoResolvePending(ctx context.Context, agentName, toolName string) {
+// autoResolvePending approves all pending approvals the new rule toolName
+// matches. Called after an auto-approve rule is created so that already-queued
+// approvals for the same tool are resolved instead of going stale. bare is set
+// for config rules, where a bare keyed tool name covers all its operations.
+func (m *Manager) autoResolvePending(ctx context.Context, agentName, toolName string, bare bool) {
 	pending, err := m.store.List(ctx, StatusPending)
 	if err != nil {
 		m.logger.Warn("auto-resolve: failed to list pending approvals", "error", err)
@@ -762,7 +774,8 @@ func (m *Manager) autoResolvePending(ctx context.Context, agentName, toolName st
 		if req.Kind != ActionKindToolCall {
 			continue
 		}
-		if ExtractToolName(req.Summary) != toolName {
+		key := RequestRuleKey(&req)
+		if key == "" || (key != toolName && (!bare || RuleTool(key) != toolName)) {
 			continue
 		}
 		if _, resolveErr := m.Resolve(ctx, req.ID, true, "auto_approve"); resolveErr != nil {

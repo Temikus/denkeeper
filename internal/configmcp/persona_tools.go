@@ -93,7 +93,7 @@ func memoryManageTool(ops []string) *mcp.Tool {
 		Name: "persona_memory_manage",
 		Description: "Manage individual memory entries. Preferred over persona_update for incremental memory changes.\n\nOperations:\n" +
 			strings.Join(docs, "\n") +
-			"\n\nMemory writes are always direct (no approval needed, all permission tiers).",
+			"\n\nMemory writes need no approval of their own. On a supervised agent they are approved like any other tool call.",
 		InputSchema: json.RawMessage(schema),
 	}
 }
@@ -129,7 +129,7 @@ Sections:
 			Name: "persona_update",
 			Description: `Replace an entire persona section. For incremental memory changes, prefer persona_memory_manage instead.
 
-- "memory": Running notes. Writes directly (no approval, all tiers). Prefer persona_memory_manage append for adding entries.
+- "memory": Running notes. No approval of its own (a supervised agent approves tool calls as usual). Prefer persona_memory_manage append for adding entries.
 - "user": User profile. Update when the user shares persistent personal info. Requires approval in supervised/restricted mode.
 - "soul": Core personality. Update only when you have genuine reason to evolve. Requires approval in supervised/restricted mode.
 - "identity": Name/emoji/theme metadata. Requires approval in supervised/restricted mode.`,

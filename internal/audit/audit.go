@@ -47,6 +47,9 @@ const (
 	CategoryMCP        = "mcp"
 	CategorySafety     = "safety"
 	CategorySupervisor = "supervisor"
+	// CategoryPersona covers persona memory writes, with the memory before
+	// and after and who wrote it (detail.actor, also the event's source).
+	CategoryPersona = "persona"
 	// CategoryEval covers eval and dry-run lifecycle events (a preview was
 	// run, a run started/finished). The per-round events those turns produce
 	// keep their ordinary categories (llm, tool_call) and are told apart by

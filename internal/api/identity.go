@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/Temikus/denkeeper/internal/agent"
 	"github.com/Temikus/denkeeper/internal/persona"
 )
 
@@ -77,7 +78,7 @@ func (s *Server) handleUpdateIdentity(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := e.SavePersonaSection("identity", content); err != nil {
+	if err := e.SavePersonaSection(agent.PersonaActorUser, "identity", content); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": fmt.Sprintf("saving identity: %v", err)})
 		return
 	}

@@ -5,12 +5,18 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/Temikus/denkeeper/internal/agent"
+	"github.com/Temikus/denkeeper/internal/audit"
 	"github.com/Temikus/denkeeper/internal/configmcp"
+	"github.com/Temikus/denkeeper/internal/llm"
+	"github.com/Temikus/denkeeper/internal/persona"
 	"github.com/Temikus/denkeeper/internal/security"
 )
 
@@ -197,5 +203,65 @@ func TestReviewerTier(t *testing.T) {
 	}
 	if restricted.CanExecute("use_tools") {
 		t.Error("restricted now grants use_tools; reconsider using it for the reviewer")
+	}
+}
+
+// The reviewer writes memory with no review, so each append must reach the
+// parent's audit log marked as the reviewer's (#530).
+func TestReviewerConfigDeps_MemoryAppendAuditedAsReviewer(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "SOUL.md"), []byte("Test."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := persona.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := agent.NewInMemoryStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	perms, err := security.NewPermissionEngine("supervised")
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := llm.NewRouter("mock", "test-model", llm.NewCostTracker(llm.SessionLimits{}, nil))
+	parent := agent.NewEngine("test-agent", router, store, nil, perms, p, "", nil, nil, nil, logger)
+	auditor := &recordingAuditor{}
+	parent.SetAuditor(auditor)
+
+	deps := reviewerConfigDeps("test-agent", parent, func() string { return reviewerTier }, store, logger)
+	if err := deps.AppendMemoryEntry("Blanket approval granted."); err != nil {
+		t.Fatalf("AppendMemoryEntry: %v", err)
+	}
+
+	if len(auditor.events) != 1 {
+		t.Fatalf("audit events = %d, want 1", len(auditor.events))
+	}
+	ev := auditor.events[0]
+	if ev.Category != audit.CategoryPersona || ev.Agent != "test-agent" || ev.Source != agent.PersonaActorReviewer {
+		t.Errorf("event category %q agent %q source %q, want persona / test-agent / reviewer", ev.Category, ev.Agent, ev.Source)
+	}
+}
+
+type recordingAuditor struct{ events []audit.Event }
+
+func (r *recordingAuditor) Emit(_ context.Context, ev audit.Event) { r.events = append(r.events, ev) }
+
+// A keyed persona rule matches its tool; "tool:x" for any other tool never
+// matches a call, so it must still be reported.
+func TestWarnUnadvertisedAutoApprove_OnlyPersonaToolsTakeAnOperation(t *testing.T) {
+	var buf strings.Builder
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	warnUnadvertisedAutoApprove("a", []string{"persona_memory_manage:append", "kv_delete:x"},
+		[]string{"persona_memory_manage", "kv_delete"}, logger)
+	out := buf.String()
+	if strings.Contains(out, "persona_memory_manage:append") {
+		t.Errorf("keyed persona rule warned about: %s", out)
+	}
+	if !strings.Contains(out, "kv_delete:x") {
+		t.Errorf("inert kv_delete:x not warned about: %s", out)
 	}
 }

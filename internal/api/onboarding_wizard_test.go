@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Temikus/denkeeper/internal/agent"
 	"github.com/Temikus/denkeeper/internal/config"
 )
 
@@ -72,7 +73,7 @@ func TestHandleOnboarding_WizardSteps_ProviderAndAgent(t *testing.T) {
 
 func TestHandleOnboarding_WizardSteps_PersonaFromIdentity(t *testing.T) {
 	deps := testDepsWithPersona(t)
-	if err := deps.Dispatcher.Agent("default").SavePersonaSection("identity", "---\nname: Den\nemoji: \"🦊\"\ntheme: warm\n---\n"); err != nil {
+	if err := deps.Dispatcher.Agent("default").SavePersonaSection(agent.PersonaActorUser, "identity", "---\nname: Den\nemoji: \"🦊\"\ntheme: warm\n---\n"); err != nil {
 		t.Fatal(err)
 	}
 	s := &Server{deps: deps, logger: testLogger()}

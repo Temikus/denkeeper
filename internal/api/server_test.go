@@ -1826,6 +1826,20 @@ func TestHandleCreateAutoApprove_Permanent(t *testing.T) {
 	}
 }
 
+// A bare persona tool name as a runtime rule would match nothing, since those
+// rules are keyed per operation; refuse it and accept the keyed form.
+func TestHandleCreateAutoApprove_PersonaToolNeedsOperation(t *testing.T) {
+	srv := New(testConfig(allScopesKey()), testDeps(), testLogger())
+	rec := postJSON(srv, "/api/v1/auto-approve", `{"agent":"default","tool":"persona_memory_manage","scope":"permanent"}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "persona_memory_manage:append") {
+		t.Errorf("bare name: status = %d, body %s; want 400 naming the keyed forms", rec.Code, rec.Body)
+	}
+	rec = postJSON(srv, "/api/v1/auto-approve", `{"agent":"default","tool":"persona_memory_manage:append","scope":"permanent"}`)
+	if rec.Code != http.StatusCreated {
+		t.Errorf("keyed name: status = %d, body %s; want 201", rec.Code, rec.Body)
+	}
+}
+
 func TestHandleCreateAutoApprove_MissingFields(t *testing.T) {
 	cfg := testConfig(allScopesKey())
 	srv := New(cfg, testDeps(), testLogger())

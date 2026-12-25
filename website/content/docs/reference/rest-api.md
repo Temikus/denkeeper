@@ -939,6 +939,7 @@ Create an auto-approve rule.
 
 - `scope`: `"session"` (in-memory, cleared on restart; requires `conversation_id`) or `"permanent"` (persisted in SQLite, the default). `"config"` is rejected with `400` — config-scoped rules can only be declared in TOML.
 - `tool_add` and `plugin_add` are rejected with `400`: adding a tool server or plugin always needs a one-off operator approval and cannot be auto-approved.
+- `persona_memory_manage` and `persona_update` rules name one operation or section, such as `persona_memory_manage:append` or `persona_update:user`. A bare name for either is rejected with `400`. Approving one of these calls with `?auto_approve=` creates the rule for that operation only.
 
 ### `DELETE /api/v1/auto-approve/{id}`
 

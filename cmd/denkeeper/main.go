@@ -926,13 +926,15 @@ func connectConfigMCP(ctx context.Context, agentName, skillsDir string, e *agent
 			}
 			router.SetFallbacks(converted)
 		},
-		BrowserProfiles:    abc.browserProfiles,
-		GetPersonaSection:  e.PersonaSection,
-		SavePersonaSection: e.SavePersonaSection,
-		AppendMemoryEntry:  e.AppendMemoryEntry,
-		RemoveMemoryEntry:  e.RemoveMemoryEntry,
-		ConfigPath:         abc.configPath,
-		ChannelResolver:    buildChannelResolver(abc.dispatcher),
+		BrowserProfiles:   abc.browserProfiles,
+		GetPersonaSection: e.PersonaSection,
+		SavePersonaSection: func(section, content string) error {
+			return e.SavePersonaSection(agent.PersonaActorSelf, section, content)
+		},
+		AppendMemoryEntry: func(entry string) error { return e.AppendMemoryEntry(agent.PersonaActorSelf, entry) },
+		RemoveMemoryEntry: func(heading string) error { return e.RemoveMemoryEntry(agent.PersonaActorSelf, heading) },
+		ConfigPath:        abc.configPath,
+		ChannelResolver:   buildChannelResolver(abc.dispatcher),
 		GetChannels: func() map[string]*agent.Channel {
 			return abc.dispatcher.Channels()
 		},
@@ -1428,7 +1430,8 @@ func warnUnadvertisedAutoApprove(agentName string, want, advertised []string, lo
 		known[name] = true
 	}
 	for _, name := range want {
-		if known[name] {
+		// persona_memory_manage:append matches calls to persona_memory_manage.
+		if known[name] || known[approval.RuleTool(name)] {
 			continue
 		}
 		logger.Warn("auto_approve_tools entry does not match any advertised tool (typo, or the server has not connected yet) — the rule is kept",
@@ -1726,9 +1729,11 @@ func reviewerConfigDeps(agentName string, parent *agent.Engine, tierFn func() st
 		GetSkill:          parent.GetSkill,
 		PermissionTier:    tierFn,
 		GetPersonaSection: parent.PersonaSection,
-		AppendMemoryEntry: parent.AppendMemoryEntry,
-		BumpSkillView:     buildSkillBump(memory, logger, "view"),
-		Logger:            logger,
+		AppendMemoryEntry: func(entry string) error {
+			return parent.AppendMemoryEntry(agent.PersonaActorReviewer, entry)
+		},
+		BumpSkillView: buildSkillBump(memory, logger, "view"),
+		Logger:        logger,
 	}
 }
 
