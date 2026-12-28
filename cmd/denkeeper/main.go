@@ -873,7 +873,7 @@ func connectConfigMCP(ctx context.Context, agentName, skillsDir string, e *agent
 		GetSkill:       e.GetSkill,
 		UpdateSkill:    e.UpdateSkill,
 		RemoveSkill:    e.RemoveSkill,
-		SkillWriter:    buildSkillWriter(agentName, e, abc),
+		SkillWriter:    buildSkillWriter(e, abc),
 		Sched:          abc.sched,
 		HandleMessage:  e.HandleMessage,
 		ResolveAgentHandler: func(name string) func(context.Context, adapter.IncomingMessage) error {
@@ -980,9 +980,12 @@ func connectConfigMCP(ctx context.Context, agentName, skillsDir string, e *agent
 //
 // A memory store that does not carry the revision methods yields an untracked
 // passthrough: skill edits keep working, they just have no undo history.
-func buildSkillWriter(agentName string, e *agent.Engine, abc agentBuildCtx) configmcp.SkillWriter {
+//
+// The writer lives as long as the config MCP server, so it follows e.Name()
+// across an agent rename.
+func buildSkillWriter(e *agent.Engine, abc agentBuildCtx) configmcp.SkillWriter {
 	store, _ := abc.memory.(skilleffect.Store)
-	return skilleffect.New(store, agentName, abc.logger).
+	return skilleffect.NewFollowing(store, e.Name, abc.logger).
 		Bind(e, agent.SkillActorSelf, abc.cfg.Skills.MaxBytes)
 }
 

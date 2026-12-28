@@ -80,12 +80,18 @@ type SkillAccess interface {
 // RevertTransition require the journal.
 type Effector struct {
 	store  Store
-	agent  string
+	agent  func() string
 	logger *slog.Logger
 }
 
 // New returns an Effector for one agent. store may be nil (journaling off).
 func New(store Store, agentName string, logger *slog.Logger) *Effector {
+	return NewFollowing(store, func() string { return agentName }, logger)
+}
+
+// NewFollowing is New with the agent name read on every call, so an effector
+// that outlives an agent rename journals and reverts under the new name.
+func NewFollowing(store Store, agentName func() string, logger *slog.Logger) *Effector {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
@@ -226,7 +232,7 @@ func (e *Effector) Revert(ctx context.Context, sa SkillAccess, name string, maxB
 	if !e.tracking() {
 		return nil, ErrJournalDisabled
 	}
-	rev, err := e.store.LatestSkillRevision(ctx, e.agent, name)
+	rev, err := e.store.LatestSkillRevision(ctx, e.agent(), name)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +273,7 @@ func (e *Effector) RevertTransition(ctx context.Context, sa SkillAccess, tid str
 	if !e.tracking() {
 		return nil, ErrJournalDisabled
 	}
-	revs, err := e.store.TransitionSkillRevisions(ctx, e.agent, tid)
+	revs, err := e.store.TransitionSkillRevisions(ctx, e.agent(), tid)
 	if err != nil {
 		return nil, err
 	}
@@ -344,13 +350,13 @@ func (e *Effector) applyInverse(ctx context.Context, sa SkillAccess, rev agent.S
 // journal stamps the agent name and appends the revision. A failure here aborts
 // the caller's mutation — see Create's comment on fail-closed ordering.
 func (e *Effector) journal(ctx context.Context, rev agent.SkillRevision) error {
-	rev.Agent = e.agent
+	rev.Agent = e.agent()
 	id, err := e.store.AppendSkillRevision(ctx, rev)
 	if err != nil {
 		return fmt.Errorf("journaling skill %s: %w", rev.Op, err)
 	}
 	e.logger.Debug("skill revision journaled",
-		"id", id, "agent", e.agent, "op", rev.Op, "skill", rev.SkillName,
+		"id", id, "agent", rev.Agent, "op", rev.Op, "skill", rev.SkillName,
 		"transition", rev.TransitionID, "actor", rev.Actor)
 	return nil
 }
