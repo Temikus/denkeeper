@@ -297,7 +297,10 @@ func (s *Server) handleAgentRename(ctx context.Context, oldName, newName string)
 	if js, ok := s.deps.Memory.(interface {
 		RenameSkillRevisionsAgent(ctx context.Context, oldName, newName string) error
 	}); ok {
-		if err := js.RenameSkillRevisionsAgent(ctx, oldName, newName); err != nil {
+		// The rename has already happened, so a dropped request must not skip this.
+		jctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		if err := js.RenameSkillRevisionsAgent(jctx, oldName, newName); err != nil {
 			s.logger.Error("skill undo journal left under old agent name", "old", oldName, "new", newName, "error", err)
 		}
 	}
@@ -963,7 +966,9 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 	if js, ok := s.deps.Memory.(interface {
 		DeleteSkillRevisionsAgent(ctx context.Context, name string) error
 	}); ok {
-		if err := js.DeleteSkillRevisionsAgent(r.Context(), name); err != nil {
+		jctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
+		defer cancel()
+		if err := js.DeleteSkillRevisionsAgent(jctx, name); err != nil {
 			s.logger.Error("skill undo journal left behind for deleted agent", "agent", name, "error", err)
 		}
 	}
