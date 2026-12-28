@@ -543,6 +543,8 @@ func NewInMemoryStore() (*SQLiteMemoryStore, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Each pooled connection to ":memory:" is its own empty database.
+	db.SetMaxOpenConns(1)
 	if err := initDB(db); err != nil {
 		_ = db.Close()
 		return nil, err
