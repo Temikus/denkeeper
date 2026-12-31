@@ -3,7 +3,13 @@
 // this package to set and extract routing context without coupling to each other.
 package agentctx
 
-import "context"
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/Temikus/denkeeper/internal/skill"
+)
 
 type ctxKey string
 
@@ -13,6 +19,7 @@ const (
 	keyConversationID ctxKey = "conversation_id"
 	keySkillContext   ctxKey = "skill_context"
 	keyExecMark       ctxKey = "exec_mark"
+	keySkillOverrides ctxKey = "skill_overrides"
 )
 
 // ExecMark labels every audit event produced by a turn that ran under a
@@ -103,4 +110,40 @@ func WithSkillContext(ctx context.Context, s *SkillSummary) context.Context {
 func SkillContext(ctx context.Context) *SkillSummary {
 	v, _ := ctx.Value(keySkillContext).(*SkillSummary)
 	return v
+}
+
+// SkillOverridesMetaKey is the MCP request _meta key that carries a turn's
+// skill overrides to the in-process config-MCP server. A context value cannot
+// cross that boundary.
+const SkillOverridesMetaKey = "denkeeper/skill_overrides"
+
+// WithSkillOverrides returns a context carrying the skill overrides of a
+// non-live turn (an eval skill variant).
+func WithSkillOverrides(ctx context.Context, ovs []skill.Override) context.Context {
+	return context.WithValue(ctx, keySkillOverrides, ovs)
+}
+
+// SkillOverrides extracts the turn's skill overrides, or nil.
+func SkillOverrides(ctx context.Context) []skill.Override {
+	v, _ := ctx.Value(keySkillOverrides).([]skill.Override)
+	return v
+}
+
+// SkillOverridesFromMeta decodes overrides from an MCP request's _meta, or
+// returns nil when it carries none.
+func SkillOverridesFromMeta(meta map[string]any) ([]skill.Override, error) {
+	raw, ok := meta[SkillOverridesMetaKey]
+	if !ok {
+		return nil, nil
+	}
+	// The value arrives as decoded JSON (or as sent, in process): round-trip it.
+	data, err := json.Marshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("encoding skill overrides: %w", err)
+	}
+	var ovs []skill.Override
+	if err := json.Unmarshal(data, &ovs); err != nil {
+		return nil, fmt.Errorf("decoding skill overrides: %w", err)
+	}
+	return ovs, nil
 }

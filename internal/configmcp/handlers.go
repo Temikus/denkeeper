@@ -511,7 +511,7 @@ func (s *Server) skillExists(name string) (bool, error) {
 	return SkillFileExists(s.deps.AgentSkillsDir, name)
 }
 
-func (s *Server) handleSkillList(_ context.Context, _ *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+func (s *Server) handleSkillList(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	type skillSummary struct {
 		Name        string   `json:"name"`
 		Description string   `json:"description"`
@@ -521,7 +521,10 @@ func (s *Server) handleSkillList(_ context.Context, _ *mcp.CallToolRequest) (*mc
 		ScheduledBy []string `json:"scheduled_by,omitempty"`
 	}
 
-	skills := s.deps.GetSkills()
+	skills, err := s.readSkills(req)
+	if err != nil {
+		return toolError(err.Error()), nil
+	}
 	summaries := make([]skillSummary, len(skills))
 	for i, sk := range skills {
 		summaries[i] = skillSummary{
@@ -552,7 +555,10 @@ func (s *Server) handleSkillGet(_ context.Context, req *mcp.CallToolRequest) (*m
 		return toolError("name is required"), nil
 	}
 
-	sk, ok := s.deps.GetSkill(input.Name)
+	sk, ok, err := s.readSkill(req, input.Name)
+	if err != nil {
+		return toolError(err.Error()), nil
+	}
 	if !ok {
 		return toolError(fmt.Sprintf("skill %q not found", input.Name)), nil
 	}
@@ -606,7 +612,10 @@ func (s *Server) handleSkillLoad(_ context.Context, req *mcp.CallToolRequest) (*
 	if strings.TrimSpace(input.Name) == "" {
 		return toolError("name is required"), nil
 	}
-	sk, ok := s.deps.GetSkill(input.Name)
+	sk, ok, err := s.readSkill(req, input.Name)
+	if err != nil {
+		return toolError(err.Error()), nil
+	}
 	if !ok {
 		return toolError(fmt.Sprintf("skill %q not found; skill_list names every loaded skill", input.Name)), nil
 	}
@@ -875,7 +884,10 @@ func (s *Server) handleSkillReadFile(_ context.Context, req *mcp.CallToolRequest
 		return toolError("file_path is required"), nil
 	}
 
-	sk, ok := s.deps.GetSkill(input.Skill)
+	sk, ok, err := s.readSkill(req, input.Skill)
+	if err != nil {
+		return toolError(err.Error()), nil
+	}
 	if !ok {
 		return toolError(fmt.Sprintf("skill %q not found", input.Skill)), nil
 	}

@@ -6,6 +6,7 @@ import (
 
 	"github.com/Temikus/denkeeper/internal/agentctx"
 	"github.com/Temikus/denkeeper/internal/llm"
+	"github.com/Temikus/denkeeper/internal/skill"
 )
 
 // ExecKind labels why a turn is running under an ExecPolicy. The zero value
@@ -107,6 +108,14 @@ type ExecPolicy struct {
 	// read-only. Conversation, memory and delivery stay isolated. Honoured
 	// for ExecDryRun only: an eval sample is always suppressed.
 	LiveTools bool
+	// Skills replaces skills for this turn only (an eval skill variant). The
+	// prompt, the skill index, per-skill caps and the config-MCP skill reads
+	// all see the overlaid list; the engine's own list is never touched.
+	Skills []skill.Override
+
+	// skills is Skills applied to the live list, resolved once by DryRun so
+	// the whole turn sees one snapshot. Nil without overrides.
+	skills []skill.Skill
 }
 
 // active reports whether p asks for non-live execution. Nil-safe: a nil
@@ -293,6 +302,10 @@ type TurnResult struct {
 	AsOf time.Time `json:"as_of"`
 	// DurationMs is wall-clock time for the whole turn.
 	DurationMs int64 `json:"duration_ms"`
+	// Skills names the skills whose bodies were in the system prompt, after
+	// the requires.tools filter. Skills loaded with skill_load show up in
+	// ToolCalls instead.
+	Skills []string `json:"skills,omitempty"`
 	// Trace is the full L1 turn trace — the built system prompt, the history
 	// window as sent, and the per-round tool calls with their payloads. A
 	// policy turn always builds one and never persists it: isolation is

@@ -485,9 +485,11 @@ func (r *Runner) runSample(ctx context.Context, st *runState, task Task, k int, 
 		History:   decodePinnedHistory(task.PinnedHistory, r.logger, task.ID),
 		AuditMode: r.cfg.AuditMode,
 	}
-	if ov, err := DecodeOverlay(variant.Overlay); err == nil {
+	ov, err := DecodeOverlay(variant.Overlay)
+	if err == nil {
 		policy.Model = ov.Model
 		policy.Provider = ov.Provider
+		policy.Skills = ov.Skills
 	} else {
 		r.logger.Warn("eval variant overlay unreadable, running incumbent config",
 			"run", st.run.ID, "variant", variant.Name, "error", err)
@@ -525,6 +527,7 @@ func (r *Runner) runSample(ctx context.Context, st *runState, task Task, k int, 
 	default:
 		smp.Status = SampleOK
 		applyResult(&smp, result, r.logger)
+		smp.SkillUsed = skillUsed(result, ov)
 		// A blank reply is a failure, not a pairable answer: pairing it would
 		// hand the other variant a free win and hide it from failed_rate.
 		if strings.TrimSpace(smp.Response) == "" {
