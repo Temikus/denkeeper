@@ -18,7 +18,7 @@
   },
   "overrides": {
     "minimatch": "^11.0.10",
-    "glob": "^14.0.8"
+    "glob": "^15.0.0"
   },
   "devDependencies": {
     "prettier": "^3.8.1",
