@@ -99,6 +99,9 @@ func toolConfigFilteringToMap(cfg config.ToolConfig, entry map[string]any) {
 	if cfg.TrustAnnotations {
 		entry["trust_annotations"] = true
 	}
+	if !cfg.PinsDescriptors() {
+		entry["pin_descriptors"] = false
+	}
 	if cfg.Guidance != "" {
 		entry["guidance"] = cfg.Guidance
 	}

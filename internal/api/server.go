@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net"
@@ -298,6 +299,7 @@ func New(cfg config.APIConfig, deps Deps, logger *slog.Logger) *Server {
 	mux.HandleFunc("GET /api/v1/tools/{name}/health", s.RequireScope("tools:read", s.handleToolHealth))
 	mux.HandleFunc("POST /api/v1/tools/{name}/restart", s.RequireScope("tools:write", s.handleRestartTool))
 	mux.HandleFunc("PUT /api/v1/tools/{name}/disabled-tools", s.RequireScope("tools:write", s.handleUpdateDisabledTools))
+	mux.HandleFunc("POST /api/v1/tools/{name}/repin", s.RequireScope("admin", s.handleRepinTools))
 	mux.HandleFunc("POST /api/v1/tools/{name}/enable", s.RequireScope("tools:write", s.handleEnableTool))
 	mux.HandleFunc("POST /api/v1/tools/{name}/disable", s.RequireScope("tools:write", s.handleDisableTool))
 
@@ -2188,6 +2190,9 @@ func (s *Server) handleGetTool(w http.ResponseWriter, r *http.Request) {
 	if info.OAuthStatus != nil {
 		resp["oauth_status"] = info.OAuthStatus
 	}
+	if len(info.DriftedTools) > 0 {
+		resp["drifted_tools"] = info.DriftedTools
+	}
 	if cfg, ok := s.deps.LifecycleMgr.ToolManager().ServerToolConfig(name); ok {
 		addToolConfigFields(resp, cfg)
 	}
@@ -2224,6 +2229,9 @@ func addToolConfigFields(resp map[string]any, cfg config.ToolConfig) {
 	}
 	if cfg.TrustAnnotations {
 		resp["trust_annotations"] = true
+	}
+	if !cfg.PinsDescriptors() {
+		resp["pin_descriptors"] = false
 	}
 	if cfg.Guidance != "" {
 		resp["guidance"] = cfg.Guidance
@@ -2557,6 +2565,56 @@ func (s *Server) handleUpdateDisabledTools(w http.ResponseWriter, r *http.Reques
 	}
 
 	info, _ := s.deps.LifecycleMgr.ToolManager().ServerInfo(name)
+	writeJSON(w, http.StatusOK, info)
+}
+
+// handleRepinTools godoc
+// @Summary Re-pin changed tool descriptors
+// @Description Accepts the current descriptor (description, schemas, annotations) of tools whose descriptor changed since it was pinned, and re-enables them. With no tools listed, every changed tool on the server is re-pinned. It pins exactly the descriptor shown in drifted_tools; if the server changed again since, the tool is reported as drifted again. Requires admin, because it decides what the server is trusted to say.
+// @Tags tools
+// @Accept json
+// @Produce json
+// @Security BearerAuth
+// @Param name path string true "Tool server name"
+// @Param body body object false "Tools to re-pin" SchemaExample({"tools": ["tool-a"]})
+// @Success 200 {object} tool.ServerStatus "Updated server status"
+// @Failure 400 {object} map[string]string "Invalid request body"
+// @Failure 404 {object} map[string]string "Tool not found"
+// @Failure 409 {object} map[string]string "No changed descriptor to re-pin"
+// @Failure 500 {object} map[string]string "Saving the pins failed"
+// @Failure 503 {object} map[string]string "Tool management not configured"
+// @Router /tools/{name}/repin [post]
+func (s *Server) handleRepinTools(w http.ResponseWriter, r *http.Request) {
+	if !s.lifecycleRequired(w) {
+		return
+	}
+	name := r.PathValue("name")
+
+	var body struct {
+		Tools []string `json:"tools"`
+	}
+	if r.ContentLength != 0 {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON: " + err.Error()})
+			return
+		}
+	}
+
+	mgr := s.deps.LifecycleMgr.ToolManager()
+	if _, err := mgr.RepinTools(r.Context(), name, body.Tools); err != nil {
+		switch {
+		case errors.Is(err, tool.ErrToolNotFound):
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+		case errors.Is(err, tool.ErrNoDescriptorDrift):
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		default:
+			s.logger.Error("re-pinning tool descriptors", "name", name, "error", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		}
+		return
+	}
+
+	info, _ := mgr.ServerInfo(name)
 	writeJSON(w, http.StatusOK, info)
 }
 
