@@ -2,7 +2,7 @@
 title: "Agents"
 description: "Multi-agent routing, personas, and adapter bindings."
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-09-04T00:00:00+00:00
+lastmod: 2027-01-02T00:00:00+00:00
 draft: false
 weight: 10
 toc: true
@@ -49,7 +49,7 @@ Each agent can override the global LLM model and permission tier:
 name = "home-automation"
 persona_dir = "~/.denkeeper/agents/home-automation"
 adapters = ["discord"]
-llm_model = "meta-llama/llama-3-70b"
+llm_model = "meta-llama/llama-3.3-70b-instruct"
 session_tier = "restricted"
 ```
 
