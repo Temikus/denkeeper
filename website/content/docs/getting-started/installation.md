@@ -2,7 +2,7 @@
 title: "Installation"
 description: "How to install the Denkeeper binary on Linux and macOS."
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-12-04T00:00:00+00:00
+lastmod: 2027-01-02T00:00:00+00:00
 draft: false
 weight: 10
 toc: true
@@ -44,16 +44,19 @@ brew install Temikus/denkeeper/denkeeper
 ### Debian / Ubuntu
 
 ```bash
-# Download the .deb for your architecture from the latest release
-curl -LO https://github.com/Temikus/denkeeper/releases/latest/download/denkeeper_VERSION_linux_amd64.deb
-sudo dpkg -i denkeeper_VERSION_linux_amd64.deb
+# On ARM, replace amd64 with arm64
+VERSION=$(curl -fsSL https://api.github.com/repos/Temikus/denkeeper/releases/latest | grep '"tag_name"' | sed 's/.*"\(v[^"]*\)".*/\1/')
+curl -fsSL "https://github.com/Temikus/denkeeper/releases/download/${VERSION}/denkeeper_${VERSION#v}_linux_amd64.deb" -o denkeeper.deb
+sudo dpkg -i denkeeper.deb
 ```
 
 ### RHEL / Fedora
 
 ```bash
-curl -LO https://github.com/Temikus/denkeeper/releases/latest/download/denkeeper_VERSION_linux_amd64.rpm
-sudo rpm -i denkeeper_VERSION_linux_amd64.rpm
+# On ARM, replace amd64 with arm64
+VERSION=$(curl -fsSL https://api.github.com/repos/Temikus/denkeeper/releases/latest | grep '"tag_name"' | sed 's/.*"\(v[^"]*\)".*/\1/')
+curl -fsSL "https://github.com/Temikus/denkeeper/releases/download/${VERSION}/denkeeper_${VERSION#v}_linux_amd64.rpm" -o denkeeper.rpm
+sudo rpm -i denkeeper.rpm
 ```
 
 After installing via `.deb` or `.rpm`, follow the post-install instructions printed to your terminal to configure and start the service.

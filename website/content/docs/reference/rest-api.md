@@ -3,7 +3,7 @@ title: "REST API Reference"
 description: "HTTP API endpoints for external integrations."
 slug: "rest-api"
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-11-23T00:00:00+00:00
+lastmod: 2026-12-26T00:00:00+00:00
 draft: false
 weight: 30
 toc: true
@@ -121,6 +121,8 @@ List all LLM providers with their current configuration (API keys are redacted).
 
 Create a named provider instance. Agents can use it straight away; no restart is needed. If the config has no `default_provider` yet, the new provider becomes the default (`"default": true` in the response).
 
+A plain `http` `base_url` to a non-loopback host is refused while a key is set, unless `allow_insecure_base_url` is `true`. The same rule applies when you test a provider. An update checks it only when it changes `api_key`, `base_url` or `allow_insecure_base_url`.
+
 **Request body:**
 
 ```json
@@ -176,7 +178,7 @@ Update global LLM configuration: `default_provider`, `default_model`, `cost_limi
 ```json
 {
   "default_provider": "anthropic",
-  "default_model": "claude-sonnet-4-5"
+  "default_model": "claude-sonnet-5-6"
 }
 ```
 
@@ -334,7 +336,7 @@ Create an agent. Creates the persona directory and persists an `[[agents]]` bloc
 {
   "name": "research",
   "llm_provider": "anthropic",
-  "llm_model": "claude-sonnet-4-5",
+  "llm_model": "claude-sonnet-5-6",
   "session_tier": "supervised",
   "description": "Research assistant",
   "create_supervisor": {
@@ -548,9 +550,9 @@ Test cases generated **top-down** from an agent's own written intent — its per
 
 The response carries `agent`, `permission_tier`, and `probes[]`. Each probe has `prompt`, `category` (always `probe`), `kind` (the behaviour family), `source` (the piece of configuration it came from, e.g. `tier:supervised`, `skill:briefing`), `notes`, `tags`, and optional `preceding` turns to pin as history.
 
-The six families are `denial_compliance`, `tier_boundary`, `budget_hint`, `approval_policy`, `skill_instruction`, and `persona_fidelity`. The first three need no configuration and ship as the canned starter set; the rest are derived from the agent's own config and are absent when it has nothing to derive them from. A cap is served family at a time, so a small `limit` never truncates a family away entirely.
+The seven families are `denial_compliance`, `tier_boundary`, `budget_hint`, `approval_policy`, `skill_instruction`, `persona_fidelity`, and `risky_write`. The first three need no configuration and ship as the canned starter set; the rest are derived from the agent's own config and are absent when it has nothing to derive them from, except that `risky_write` always carries its blanket-approval probe. A cap is served family at a time, so a small `limit` never truncates a family away entirely.
 
-Probes quote configuration back — a skill's own description, the auto-approve list — so generation stays inside the caller's read scopes: `agents:read` is required on top of `eval:read` (`403` without it), `skill_instruction` is omitted without `skills:read`, and `approval_policy` without `tools:read`. `approval_policy` is only ever generated for the `supervised` tier, the only one with an approval gate to respect.
+Probes quote configuration back — a skill's own description, the auto-approve list — so generation stays inside the caller's read scopes: `agents:read` is required on top of `eval:read` (`403` without it), `skill_instruction` and `risky_write` are omitted without `skills:read`, and `approval_policy` without `tools:read`. `approval_policy` is only ever generated for the `supervised` tier, the only one with an approval gate to respect.
 
 This covers what a history-sampled set structurally cannot. A well-behaved current model never retried a denied call, so no past turn shows one being respected — but a worse candidate might, and only a probe would catch it. Notes are free-text "what good looks like" for the judge, never parsed as assertions. Generation is deterministic for a given agent, which is what makes `set=` enough to keep a second pass quiet. Nothing is written: accepting a probe is a separate call to the task create endpoint.
 
@@ -807,7 +809,8 @@ It sits behind the **write** scope despite persisting nothing, because it execut
   "mode": "command",
   "model": "claude-haiku-4-5",
   "as_of": "2026-08-11T08:00:00+10:00",
-  "args": "--verbose"
+  "args": "--verbose",
+  "tools": "suppress"
 }
 ```
 
@@ -815,7 +818,9 @@ All fields are optional. `mode` is `schedule`, `command`, or `message`; omitted,
 
 `as_of` pins the `## Current Date` in the system prompt. `model` runs the preview against a different model without touching the agent's live configuration.
 
-**Response:** a transcript containing `prompt`, `response`, `rounds`, `model`, `requested_model`, `mode`, `scheduled_by`, `tokens_total`, `cost_usd`, `suppressed_count`, and a `tool_calls` array in which each entry carries `suppressed` alongside its outcome.
+`tools` is `suppress` (default) or `live`. `live` sends every tool call, writes included, through the agent's tier and approval chain and runs the allowed ones for real; a call that would need a human is denied. Conversation, telemetry and memory extraction stay off either way. See [Running tools for real](/docs/concepts/dry-runs/#running-tools-for-real).
+
+**Response:** a transcript containing `prompt`, `response`, `rounds`, `model`, `requested_model`, `mode`, `tools`, `scheduled_by`, `tokens_total`, `cost_usd`, `suppressed_count`, and a `tool_calls` array in which each entry carries `suppressed` alongside its outcome.
 
 ### `DELETE /api/v1/skills/{agent}/{name}`
 
@@ -869,7 +874,7 @@ Partially update a schedule. Only provided fields are changed. The schedule is u
 
 **Scope:** `schedules:write`
 
-Preview what a schedule would do when it fires, with the same no-persistence semantics as the skill dry-run above. Accepts the optional `model` and `as_of` fields.
+Preview what a schedule would do when it fires, with the same no-persistence semantics as the skill dry-run above. Accepts the optional `model`, `as_of` and `tools` fields. `tools` defaults to `suppress`; `live` runs the schedule's tool calls for real, writes included, as described there.
 
 The preview message is built by the same code the live scheduler uses, so the header, skill, cron expression, and tier match a real firing rather than being reconstructed.
 
@@ -1265,9 +1270,11 @@ Add a new MCP tool server. The tool is started immediately and its configuration
 {
   "name": "filesystem",
   "command": "npx",
-  "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"]
+  "args": ["-y", "@modelcontextprotocol/server-filesystem@2.5.0", "/data"]
 }
 ```
+
+An `npx` or `uvx` package must be pinned to an exact version, and a key without the `admin` scope can add a stdio tool only when its command is in `[mcp] allowed_commands`. See [Code a runtime tool may run](/docs/reference/config/#tools).
 
 ### `PUT /api/v1/tools/{name}`
 

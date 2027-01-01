@@ -160,11 +160,11 @@ Multi-agent definitions. If absent, a single "default" agent is synthesized.
     max_context_messages = 0         # max messages in LLM context (0 = 50)
     max_tool_rounds = 0              # max tool-call rounds (0 = 50)
     supervisor = ""                  # supervisor agent name for tool call review
-    auto_approve_tools = []          # tools that skip the whole approval chain (supervised tier only; TOML-only, not editable via API)
+    auto_approve_tools = []          # tools that skip the whole approval chain (supervised tier only; TOML-only, not editable via API); persona tools also take tool:operation, e.g. "persona_memory_manage:append"
     supervisor_timeout = ""          # supervisor call timeout
     supervisor_context_messages = 5  # recent messages in supervisor prompt
     supervisor_body_excerpt_len = 0  # max chars of skill body in supervisor prompt (0 = use default 500)
-    supervisor_tool_desc_len = 0     # max chars of tool description in supervisor prompt (0 = use default 200)
+    supervisor_tool_desc_len = 0     # max chars of tool description in supervisor prompt (0 = use default 1000)
     supervisor_max_args_bytes = 0    # max tool-call argument bytes sent for review; larger escalate to a human (0 = use default 16384)
     supervisor_decider = ""          # [[llm.deciders]] name scoring tool calls before the supervisor (supervised tier only)
     supervisor_decider_mode = "shadow" # "shadow": audited verdict only; "enforce": the verdict approves or denies, uncertain calls escalate
@@ -194,8 +194,8 @@ Named routing endpoints decoupling sessions from adapters.
     retention_days = 90              # conversation retention period
     max_conversations = 10000        # max stored conversations
     cleanup_interval = "1h"          # cleanup frequency
-    persona_memory_char_limit = 2200 # MEMORY.md character limit (0 = unlimited)
-    persona_user_char_limit = 1375   # USER.md character limit (0 = unlimited)
+    persona_memory_char_limit = 2200 # MEMORY.md character limit (0 = default)
+    persona_user_char_limit = 1375   # USER.md character limit (0 = default)
 
 ### [log]
 
@@ -242,7 +242,8 @@ Available scopes: chat, admin, health, sessions:read, sessions:write,
 agents:read, agents:write, approvals:read, approvals:write, schedules:read,
 schedules:write, skills:read, skills:write, tools:read, tools:write,
 browser:read, browser:write, kv:read, kv:write, costs:read,
-channels:read, channels:write, audit:read, eval:read, eval:write
+channels:read, channels:write, audit:read, eval:read, eval:write,
+eval:operator, tasks:read, tasks:write
 
 ### [api.auth]
 
@@ -510,7 +511,7 @@ Each signal takes "withhold", "warn" (audit but deliver anyway) or "off".
 
 ### [costs]
 
-    default_rate_per_1k_tokens = 0.01  # fallback pricing rate
+    default_rate_per_1k_tokens = 0   # fallback pricing rate (0 = record $0 and log a warning)
 
     [costs.model_prices.my-custom-model]
     input = 2.0                      # per million input tokens

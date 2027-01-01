@@ -3,7 +3,7 @@ title: "Raspberry Pi Deployment"
 description: "Deploy Denkeeper on a Raspberry Pi 5."
 slug: "raspberry-pi"
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-08-21T00:00:00+00:00
+lastmod: 2027-01-02T00:00:00+00:00
 draft: false
 weight: 20
 toc: true
@@ -28,8 +28,9 @@ curl -fsSL https://denkeeper.io/install.sh | sh
 Or install the `.deb` package:
 
 ```bash
-curl -LO https://github.com/Temikus/denkeeper/releases/latest/download/denkeeper_VERSION_linux_arm64.deb
-sudo dpkg -i denkeeper_VERSION_linux_arm64.deb
+VERSION=$(curl -fsSL https://api.github.com/repos/Temikus/denkeeper/releases/latest | grep '"tag_name"' | sed 's/.*"\(v[^"]*\)".*/\1/')
+curl -fsSL "https://github.com/Temikus/denkeeper/releases/download/${VERSION}/denkeeper_${VERSION#v}_linux_arm64.deb" -o denkeeper.deb
+sudo dpkg -i denkeeper.deb
 ```
 
 ## Configure
@@ -58,7 +59,7 @@ journalctl -u denkeeper -f
 
 ## Resource usage
 
-Denkeeper is a single static binary (~30 MB). Typical idle memory usage is under 50 MB. LLM calls are offloaded to cloud providers, so the Pi handles only message routing, conversation storage, and tool execution.
+Denkeeper is a single static binary (about 70 MB on disk, a 21 MB download for `linux/arm64`). Typical idle memory usage is under 50 MB. LLM calls are offloaded to cloud providers, so the Pi handles only message routing, conversation storage, and tool execution.
 
 ## Using Ollama locally
 

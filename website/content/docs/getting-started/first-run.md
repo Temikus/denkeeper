@@ -2,7 +2,7 @@
 title: "First Run"
 description: "Create your first Denkeeper configuration and connect to Telegram."
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-10-03T00:00:00+00:00
+lastmod: 2026-12-26T00:00:00+00:00
 draft: false
 weight: 20
 toc: true
@@ -28,7 +28,7 @@ allowed_users = [YOUR_TELEGRAM_USER_ID]
 
 [llm]
 default_provider = "openrouter"
-default_model = "anthropic/claude-sonnet-4-20250514"
+default_model = "anthropic/claude-sonnet-5.6"
 
 [llm.openrouter]
 api_key = "YOUR_OPENROUTER_API_KEY"

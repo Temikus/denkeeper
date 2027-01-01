@@ -3,7 +3,7 @@ title: "Configuration Reference"
 description: "Complete reference for denkeeper.toml options."
 slug: "config"
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-11-23T00:00:00+00:00
+lastmod: 2026-12-26T00:00:00+00:00
 draft: false
 weight: 10
 toc: true
@@ -37,7 +37,7 @@ All configuration lives in a single TOML file. Default location: `~/.denkeeper/d
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `default_provider` | string | see description | Name of the provider instance to use by default (must match a configured instance name). When unset: `openrouter` if OpenRouter is configured or no `[[llm.providers]]` exist, else the first `[[llm.providers]]` entry. A blank config (no LLM or adapter setup) leaves it empty so the setup wizard can run |
-| `default_model` | string | `"anthropic/claude-sonnet-4-20250514"` | Model identifier (format depends on provider) |
+| `default_model` | string | `"anthropic/claude-sonnet-4-20250514"` | Model identifier (format depends on provider). Set this explicitly: the built-in default names a model that Anthropic has retired and OpenRouter no longer lists |
 | `cost_limit_soft` | float | `0` | Soft cost limit per session in USD (warns but continues) |
 | `cost_limit_hard` | float | `1.0` | Hard cost limit per session in USD (stops generation) |
 | `stream_idle_timeout_secs` | int | `120` | Seconds a streaming LLM response may sit idle before the request is aborted |
@@ -53,6 +53,7 @@ Named provider instances. Multiple entries of the same `type` are allowed, enabl
 | `type` | string | Provider type: `"anthropic"`, `"openai"`, `"openrouter"`, or `"ollama"` |
 | `api_key` | string | API key (required for all types except `ollama`) |
 | `base_url` | string | API endpoint override (useful for Azure, vLLM, LM Studio, or a gateway in front of OpenRouter) |
+| `allow_insecure_base_url` | bool | Allow a plain `http` `base_url` together with an `api_key`, e.g. for a vLLM or LiteLLM server on your LAN. Default `false`. Without it, the REST API and dashboard refuse such a URL, and one in this file only logs a warning. `https`, `localhost`, `127.0.0.0/8` and `::1` need no opt-in. Also accepted in `[llm.anthropic]` and `[llm.openai]` |
 | `organization` | string | OpenAI organization ID (openai type only) |
 | `cost_limit_soft` | float | Soft per-session cost limit in USD for this provider instance (warns but continues) |
 | `cost_limit_hard` | float | Hard per-session cost limit in USD for this provider instance (stops generation) |
@@ -77,10 +78,10 @@ type = "anthropic"
 api_key = "sk-ant-..."
 cost_limit_hard = 5.0
 
-[llm.providers.model_prices."claude-opus-4-1"]
-input = 15.0
-output = 75.0
-cached_input = 1.5
+[llm.providers.model_prices."claude-opus-5-5"]
+input = 4.0
+output = 20.0
+cached_input = 0.2
 ```
 
 **Legacy single-slot syntax** (`[llm.openai]`, `[llm.anthropic]`, etc.) is still supported and auto-converted at startup. The two styles can coexist; an explicit `[[llm.providers]]` entry with the same name takes precedence.
@@ -519,7 +520,7 @@ key = "dk_..."
 scopes = ["chat", "sessions:read"]
 ```
 
-**Valid scopes:** `admin`, `chat`, `health`, `sessions:read`, `sessions:write`, `costs:read`, `agents:read`, `agents:write`, `skills:read`, `skills:write`, `schedules:read`, `schedules:write`, `approvals:read`, `approvals:write`, `tools:read`, `tools:write`, `browser:read`, `browser:write`, `kv:read`, `kv:write`, `audit:read`, `channels:read`, `channels:write`, `eval:read`, `eval:write`, `tasks:read`, `tasks:write`. `admin` implies every other scope.
+**Valid scopes:** `admin`, `chat`, `health`, `sessions:read`, `sessions:write`, `costs:read`, `agents:read`, `agents:write`, `skills:read`, `skills:write`, `schedules:read`, `schedules:write`, `approvals:read`, `approvals:write`, `tools:read`, `tools:write`, `browser:read`, `browser:write`, `kv:read`, `kv:write`, `audit:read`, `channels:read`, `channels:write`, `eval:read`, `eval:write`, `eval:operator`, `tasks:read`, `tasks:write`. `admin` implies every other scope.
 
 ## `[api.mcp_server]`
 

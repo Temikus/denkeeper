@@ -2,7 +2,7 @@
 title: "Observability"
 description: "The audit log, tool-call telemetry, cost tracking, and OpenTelemetry."
 date: 2025-01-01T00:00:00+00:00
-lastmod: 2026-11-23T00:00:00+00:00
+lastmod: 2026-12-26T00:00:00+00:00
 draft: false
 weight: 60
 toc: true
@@ -38,7 +38,9 @@ Events are grouped into categories:
 | `config` | Configuration changes |
 | `mcp` | Tool-server health and lifecycle |
 | `safety` | Panic and resume |
+| `persona` | Persona memory writes, with the memory before and after and who wrote it (the agent, the post-turn reviewer or a user) |
 | `eval` | Dry-run and eval lifecycle |
+| `task` | Task changes: filed, edited, claimed, released, assigned, status, comments |
 | `audit` | The log's own records: prune checkpoints and counts of lost events |
 
 Query them via `GET /api/v1/audit` — filterable by category, agent, status, source, free text, and time range — or from the dashboard's Audit Log page.
@@ -145,4 +147,4 @@ Both settings have environment overrides — `DENKEEPER_OTEL_ENABLED` and `DENKE
 | Conversations | `[memory] max_conversations` | 10000 |
 | Audit events | `[audit] retention_days` | 30 |
 
-All three accept `0` for unlimited. Cleanup runs on `cleanup_interval` in each section.
+In TOML, `0` takes the default for all three. Only the `DENKEEPER_MEMORY_RETENTION_DAYS` and `DENKEEPER_MEMORY_MAX_CONVERSATIONS` environment overrides accept `0` for unlimited. Cleanup runs on `cleanup_interval` in each section.
